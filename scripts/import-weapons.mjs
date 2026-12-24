@@ -14,6 +14,11 @@ const WEAPONS = [
   'executioners_axe',
   'dane_axe',
   'throwing_knife',
+  'polehammer',
+  'sledgehammer',
+  'sword',
+  'greatsword',
+  'warhammer',
 ]
 
 const timing = (a) => ({

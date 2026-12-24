@@ -40,19 +40,37 @@ export const WEAPONS = data.weapons as unknown as Record<string, Weapon>
 export const DATA_COMMIT = data.commit
 export const MELEE_IDS = Object.keys(WEAPONS).filter((id) => WEAPONS[id].slash)
 
-export interface Loadout {
-  id: string
-  name: string
-  weapons: string[]
+export const CLASS_OF = {
+  Officer: 'Knight', Guardian: 'Knight', Crusader: 'Knight',
+  Poleman: 'Footman', 'Man-at-Arms': 'Footman', 'Field Engineer': 'Footman',
+  Ambusher: 'Vanguard', Devastator: 'Vanguard', Raider: 'Vanguard',
+} as const
+export type FighterClass = typeof CLASS_OF[keyof typeof CLASS_OF]
+
+function loadout(id: string, subclass: keyof typeof CLASS_OF, ...weapons: string[]) {
+  const fighterClass = CLASS_OF[subclass]
+  const primary = weapons[0] === weapons[1] ? 'Two Dane Axes' : WEAPONS[weapons[0]].name
+  return { id, fighterClass, subclass, name: `${subclass} · ${primary}`, weapons }
 }
-export const LOADOUTS: Loadout[] = [
-  { id: 'officer', name: 'Officer: longsword', weapons: ['longsword', 'mace', 'throwing_knife'] },
-  { id: 'officer-hm', name: 'Officer: heavy mace', weapons: ['heavy_mace', 'mace', 'throwing_knife'] },
-  { id: 'ambusher', name: 'Ambusher: short sword', weapons: ['short_sword', 'throwing_knife'] },
-  { id: 'crusader-m', name: 'Crusader: messer', weapons: ['messer'] },
-  { id: 'crusader-x', name: "Crusader: executioner's axe", weapons: ['executioners_axe'] },
-  { id: 'raider', name: 'Raider: two dane axes', weapons: ['dane_axe', 'dane_axe'] },
+export const LOADOUTS = [
+  loadout('officer', 'Officer', 'longsword', 'mace', 'throwing_knife'),
+  loadout('officer-hm', 'Officer', 'heavy_mace', 'mace', 'throwing_knife'),
+  loadout('guardian', 'Guardian', 'warhammer'),
+  loadout('crusader-m', 'Crusader', 'messer'),
+  loadout('crusader-x', 'Crusader', 'executioners_axe'),
+  loadout('poleman', 'Poleman', 'polehammer'),
+  loadout('man-at-arms', 'Man-at-Arms', 'sword'),
+  loadout('engineer', 'Field Engineer', 'sledgehammer'),
+  loadout('ambusher', 'Ambusher', 'short_sword', 'throwing_knife'),
+  loadout('devastator', 'Devastator', 'greatsword'),
+  loadout('raider', 'Raider', 'dane_axe', 'dane_axe'),
 ]
+
+// Weapon-only opponents and lesson actors use a representative loadout.
+export function defaultClass(primary: string): FighterClass {
+  if (primary === 'throwing_knife') return 'Vanguard'
+  return LOADOUTS.find(l => l.weapons[0] === primary)?.fighterClass ?? 'Knight'
+}
 
 /** Timings for any move. Jab and kick come from the shared defaults and have no hold phase. */
 export function timingOf(weapon: Weapon, type: MoveType, heavy = false): Timing {

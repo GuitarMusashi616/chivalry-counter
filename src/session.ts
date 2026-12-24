@@ -4,7 +4,7 @@ import { finished, makeBrain, random, think, type Brain, type Intent } from './e
 import { decisionKey, optionsFor, rank, runPlan, situationOf, type Plan, type PlanId, type PlanState, type Ranked, type Situation } from './engine/coach'
 import { Tracker, type Exchange } from './engine/tracker'
 import type { Drill, Style } from './engine/drills'
-import { isStrike, MELEE_IDS } from './engine/weapons'
+import { defaultClass, type FighterClass, isStrike, MELEE_IDS } from './engine/weapons'
 
 export interface Seg { phase: Phase | 'blocking'; from: number; to: number; guard: boolean; label: string }
 export interface Mark { t: number; who: number; label: string; kind: 'press' | 'good' | 'bad' }
@@ -38,6 +38,7 @@ export interface Options {
   mode: Mode
   drill: Drill
   style: Style
+  fighterClass?: FighterClass
   loadout: string[]
   enemyWeapon: string
   length: number
@@ -122,11 +123,12 @@ export class Session {
       this.intents = o.mode === 'spar' ? Array.from({ length: 6 }, (_, i) => ({ ...o.style.next(r), ...(i === 0 && { delay: 900 }) })) : o.drill.build(r, this.length)
     }
     const knives = o.mode !== 'spar' && o.drill.knives
-    const foe = o.enemyWeapon === 'random' ? MELEE_IDS[this.seed % MELEE_IDS.length] : o.enemyWeapon
+    const foe = o.enemyWeapon === 'random' ? MELEE_IDS[(this.seed >>> 0) % MELEE_IDS.length] : o.enemyWeapon
     const mine = knives && o.loadout.includes('throwing_knife')
       ? ['throwing_knife', ...o.loadout.filter((x) => x !== 'throwing_knife')] : o.loadout
     const gap = o.mode === 'spar' ? null : o.drill.gap ?? null
     this.world = makeWorld([...mine], [knives ? 'throwing_knife' : foe], gap ?? 260)
+    this.world.f[0].fighterClass = o.fighterClass ?? defaultClass(o.loadout[0])
     if (o.mode !== 'spar') this.world.f.forEach((f) => (f.ammo = 99))
     this.brain = makeBrain([...this.intents], o.mode === 'spar' ? o.style.defence : o.drill.defence, this.seed, gap)
     this.tracker = new Tracker()

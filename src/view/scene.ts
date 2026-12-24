@@ -1,5 +1,6 @@
 import * as THREE from 'three'
 import { model } from './models'
+import { landscape, haze, skyTexture } from './landscape'
 import { Rig } from './rig'
 import type { SimEvent, World } from '../engine/sim'
 
@@ -62,21 +63,9 @@ export class Scene {
     this.renderer.shadowMap.type = THREE.PCFShadowMap
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping
     this.renderer.toneMappingExposure = 1.05
-    const sky = document.createElement('canvas')
-    sky.width = 512
-    sky.height = 256
-    const ctx = sky.getContext('2d')!
-    const gradient = ctx.createLinearGradient(0, 0, 0, 256)
-    for (const [i, color] of ['#5688b0', '#91bad7', '#e5ded2', '#715643', '#39291f'].entries())
-      gradient.addColorStop(i / 4, color)
-    ctx.fillStyle = gradient
-    ctx.fillRect(0, 0, 512, 256)
-    const env = new THREE.CanvasTexture(sky)
-    env.mapping = THREE.EquirectangularReflectionMapping
-    env.colorSpace = THREE.SRGBColorSpace
-    this.scene.background = this.scene.environment = env
+    this.scene.background = this.scene.environment = skyTexture()
     this.scene.environmentIntensity = .86
-    this.scene.fog = new THREE.Fog(0xe5ded2, 1150, 5300)
+    this.scene.fog = new THREE.FogExp2(haze, .000215)
 
     this.scene.add(new THREE.HemisphereLight(0xdfe9f0, 0x5a5240, 1.05))
     this.sun = new THREE.DirectionalLight(0xffefd9, 3.1)
@@ -99,11 +88,7 @@ export class Scene {
   }
 
   private arena() {
-    const sand = groundTexture()
-    const ground = new THREE.Mesh(new THREE.CircleGeometry(6000, 64), new THREE.MeshStandardMaterial({ map: sand, bumpMap: sand, bumpScale: 1.3, roughness: 1 }))
-    ground.rotation.x = -Math.PI / 2
-    ground.receiveShadow = true
-    this.scene.add(ground)
+    landscape(this.scene, groundTexture())
     const place = (part: string, angle: number, radius: number, color?: number) => {
       const obj = model(part, color)
       obj.position.set(Math.sin(angle) * radius, 0, Math.cos(angle) * radius)
@@ -123,13 +108,6 @@ export class Scene {
       const fir = place('fir', i * 2.4, 2600 + 700 * Math.sin(i * 8.7) ** 2)
       fir.scale.setScalar(.65 + .65 * Math.sin(i * 3.9) ** 2)
       fir.traverse(child => { child.castShadow = false })
-    }
-    const hill = new THREE.MeshStandardMaterial({ color: 0x5d6a52, roughness: 1 })
-    for (let i = 0; i < 9; i++) {
-      const a = i * 0.7 + 0.2
-      const h = new THREE.Mesh(new THREE.SphereGeometry(900 + (i % 3) * 350, 20, 12), hill)
-      h.position.set(Math.cos(a) * 4200, -520, Math.sin(a) * 4200)
-      this.scene.add(h)
     }
   }
 

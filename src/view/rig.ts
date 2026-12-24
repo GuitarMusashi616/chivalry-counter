@@ -1,4 +1,4 @@
-// A knight assembled from Blender meshes and posed straight from simulation state.
+// A fighter assembled from Blender meshes and posed straight from simulation state.
 // During the release phase the weapon is placed by swingAt(), the same function
 // the hit test uses, so the drawn blade and the hitbox cannot drift apart.
 import * as THREE from 'three'
@@ -46,6 +46,7 @@ export class Rig {
   private legs: THREE.Object3D[][] = []
   private hands: THREE.Object3D[] = []
   private boots: THREE.Object3D[] = []
+  private armor = new THREE.Group()
   private head = new THREE.Group()
   private trail: THREE.Mesh
   private trailMat: THREE.MeshBasicMaterial
@@ -57,14 +58,11 @@ export class Rig {
   private lastZ = 0
   private lean = 0
 
-  constructor(color: number, private firstPerson = false) {
+  constructor(private color: number, private firstPerson = false) {
     this.root.add(this.body, this.upper)
     this.upper.position.y = PIVOT_Y
-    this.head.add(model('helm'))
-    const plate = model('cuirass', color)
-    plate.position.y = -100
     this.head.position.y = 54
-    this.torso.add(plate, this.head)
+    this.torso.add(this.armor, this.head)
     this.body.add(this.torso)
     for (let i = 0; i < 2; i++) {
       const arm = [model('sleeve', color), model('bracer')]
@@ -112,6 +110,13 @@ export class Rig {
 
   /** dt in seconds; pass Infinity to snap (scrubbing). */
   apply(f: Fighter, dt: number, hitboxes = false) {
+    if (this.armor.name !== f.fighterClass) {
+      const prefix = f.fighterClass === 'Knight' ? '' : f.fighterClass.toLowerCase() + '_'
+      this.head.clear().add(model(prefix + 'helm'))
+      this.armor.clear().add(model(prefix + 'cuirass', this.color))
+      this.armor.position.y = -100
+      this.armor.name = f.fighterClass
+    }
     const wpn = weaponOf(f)
     if (this.weaponId !== wpn.id) {
       if (this.weapon) this.upper.remove(this.weapon.mesh)

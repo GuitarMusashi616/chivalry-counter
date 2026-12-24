@@ -8,7 +8,7 @@
 //   counter guard - brief protection after starting a counter. Until it has
 //                   caught something, it only stops the attack type it matches.
 import { rules } from './rules'
-import { WEAPONS, isStrike, rangeOf, timingOf, CONTACT, type MoveType, type Strike, type Timing } from './weapons'
+import { defaultClass, type FighterClass, WEAPONS, isStrike, rangeOf, timingOf, CONTACT, type MoveType, type Strike, type Timing } from './weapons'
 import { PIVOT_Y, aimOff, dist, segmentHitsBody, swingSegment, wrap, yawTo, type Body, type V3 } from './geometry'
 
 export const DT = 5
@@ -57,6 +57,7 @@ export const noInput = (): Input => ({
 export interface Fighter extends Body {
   hp: number
   stamina: number
+  fighterClass: FighterClass
   loadout: string[]
   slot: number
   ammo: number
@@ -113,7 +114,7 @@ const DOWN_MS = 1700
 
 export function makeFighter(loadout: string[], x: number, z: number, yaw: number): Fighter {
   return {
-    x, z, yaw, pitch: 0, crouch: false, hp: MAX_HP, stamina: 100, loadout, slot: 0, ammo: 6,
+    x, z, yaw, pitch: 0, crouch: false, hp: MAX_HP, stamina: 100, fighterClass: defaultClass(loadout[0]), loadout, slot: 0, ammo: 6,
     phase: 'idle', t: 0, dur: 0, move: null, blocking: false, blockSince: 0, blockHeld: false, guard: null, riposteUntil: -1, buffer: null,
     jabReady: 0, kickReady: 0, specialReady: 0, dodgeReady: 0, dodgeX: 0, dodgeZ: 0, spentAt: -9999, speed: 0,
   }

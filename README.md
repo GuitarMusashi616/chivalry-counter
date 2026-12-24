@@ -21,6 +21,7 @@ npm run build
 - **Drill**: strings of 1 to 8 attacks in real time. Speeds up, then lengthens, as you pass.
 - **Decide**: the same strings, frozen at every choice, with your answer graded.
 - **Spar**: full bouts against four kinds of opponent.
+- **Armory** lets you inspect every trainer weapon and compare attacks. Damage is the base value before class modifiers. Reach uses the community measurements for the standard swing, rounded to centimeters. Speed measures time to release (hold plus windup). Throws have no fixed melee reach.
 
 ## Where the numbers come from
 
@@ -41,6 +42,8 @@ The code avoids the word "parry", which players use for several different things
 Not affiliated with Torn Banner Studios.
 
 ## Blender models
+
+The [subclass groups](https://chivalry2.com/2021/06/08/chivalry-2-launches-june-8-2021-buy-it-now/) determine the armor shown throughout a round. Knight uses the original helmet and cuirass. Footman and Vanguard use their own armor with the same articulated limbs. Class selection is cosmetic apart from the weapons in each trainer loadout.
 
 The trainer loads `assets/yard.glb`. To rebuild the kit from the repository root, run
 `blender --background --factory-startup --python scripts/forge.py` with Blender 5.3,

@@ -4,6 +4,7 @@ import '@fontsource/barlow-condensed/500.css'
 import '@fontsource/barlow-condensed/600.css'
 import '@fontsource/cinzel/600.css'
 import './style.css'
+import { mountArmory } from './view/armory'
 import { Scene } from './view/scene'
 import { ACTION_NAMES, Controls, goFullscreen, keyName, lockPointer, type Action } from './input'
 import { audio, playEvents, unlockAudio } from './audio'
@@ -34,7 +35,7 @@ const prefs = {
   view: 'third' as 'first' | 'third', dpi: 800, cm360: 30, invert: false, fov: 100, volume: 0.5, hitboxes: false,
   mastered: [] as string[], best: {} as Record<string, number>,
 }
-type Tab = 'learn' | 'drill' | 'decide' | 'spar' | 'settings'
+type Tab = 'learn' | 'drill' | 'decide' | 'spar' | 'armory' | 'settings'
 try {
   Object.assign(prefs, JSON.parse(localStorage.getItem('cc.prefs') ?? '{}'))
 } catch { /* storage unavailable */ }
@@ -79,14 +80,16 @@ function keysFor(id: PlanId): string {
 
 // ---------- Menu ----------
 
-const TABS: [Tab, string][] = [['learn', 'Learn'], ['drill', 'Drill'], ['decide', 'Decide'], ['spar', 'Spar'], ['settings', 'Settings']]
+const TABS: [Tab, string][] = [['learn', 'Learn'], ['drill', 'Drill'], ['decide', 'Decide'], ['spar', 'Spar'], ['armory', 'Armory'], ['settings', 'Settings']]
 
 function renderMenu() {
+  menu.classList.toggle('armory', prefs.tab === 'armory')
   menu.innerHTML = `
     <div class="brand"><h1>Chivalry counter</h1></div>
     <div class="tabs" role="tablist">${TABS.map(([id, n]) => `<button role="tab" data-tab="${id}" aria-selected="${prefs.tab === id}">${n}</button>`).join('')}</div>
     <div class="page">${page()}</div>
     ${foot()}`
+  if (prefs.tab === 'armory') mountArmory($('.page'), scene.scene.environment)
   if (prefs.tab === 'learn') openLesson(prefs.lesson)
   else lesson = null
 }
@@ -105,7 +108,13 @@ const SHOW: Partial<Record<keyof typeof prefs, (n: number) => string>> = {
 }
 const NAMES: [string, string][] = [['always', 'Yes'], ['decide', 'Only in Decide'], ['off', 'No, I will read the swing']]
 const gear = () =>
-  select('loadout', 'Your class', LOADOUTS.map((l) => [l.id, l.name])) +
+  `<label class="field" style="grid-column:1/-1">Your class<select data-pref="loadout">
+    ${[...new Set(LOADOUTS.map(l => l.fighterClass))].map(group =>
+      `<optgroup label="${group}">${LOADOUTS.filter(l => l.fighterClass === group).map(l =>
+        `<option value="${l.id}" ${l.id === prefs.loadout ? 'selected' : ''}>${group} · ${l.name}</option>`
+      ).join('')}</optgroup>`
+    ).join('')}
+  </select></label>` +
   select('enemy', 'Their weapon', [['random', 'Random each time'], ...MELEE_IDS.map((id): [string, string] => [id, WEAPONS[id].name])]) +
   select('names', 'Name their attacks', NAMES)
 
@@ -119,6 +128,7 @@ function drillList() {
 
 function page(): string {
   switch (prefs.tab) {
+    case 'armory': return ''
     case 'learn':
       return `<div class="lesson" id="lesson"></div><ul class="rows">${LESSONS.map((l) => `<li><button data-lesson="${l.id}" aria-current="${prefs.lesson === l.id}"><b>${l.title}</b></button></li>`).join('')}</ul>`
     case 'drill':
@@ -177,7 +187,7 @@ function settingsPage() {
 }
 
 function foot() {
-  if (prefs.tab === 'learn' || prefs.tab === 'settings') return ''
+  if (prefs.tab === 'learn' || prefs.tab === 'settings' || prefs.tab === 'armory') return ''
   const chrome = 'keyboard' in navigator
   return `<div class="foot"><button class="go" data-act="start">Start</button><p>${chrome ? 'Goes fullscreen so Ctrl+W crouches instead of closing the tab. Esc pauses, and ' + keyName(controls.binds.camera) + ' switches between first and third person.' : 'This browser cannot capture Ctrl+W, which would close the tab. Use Chrome or Edge, or rebind crouch.'}</p></div>`
 }
@@ -234,6 +244,7 @@ menu.addEventListener('input', (e) => {
   const v = typeof old === 'boolean' ? el.checked : typeof old === 'number' ? Number(el.value) : el.value
   if (typeof v === 'number' && el.type === 'number' && !(v >= Number(el.min) && v <= Number(el.max))) return
   Object.assign(prefs, { [k]: v })
+  if (k === 'loadout') freshDemo()
   const out = el.parentElement!.querySelector('output')
   if (out) out.textContent = SHOW[k]!(v as number)
   save()
@@ -280,9 +291,10 @@ function openLesson(id: string) {
 
 async function begin() {
   const mode = prefs.tab as Mode
+  const kit = LOADOUTS.find(l => l.id === prefs.loadout) ?? LOADOUTS[0]
   session = new Session({
     mode, drill: DRILLS.find((d) => d.id === prefs.drill) ?? DRILLS[0], style: STYLES.find((s) => s.id === prefs.style) ?? STYLES[0],
-    loadout: (LOADOUTS.find((l) => l.id === prefs.loadout) ?? LOADOUTS[0]).weapons, enemyWeapon: prefs.enemy,
+    fighterClass: kit.fighterClass, loadout: kit.weapons, enemyWeapon: prefs.enemy,
     length: prefs.length, speed: mode === 'spar' ? prefs.sparSpeed : prefs.speed, adapt: prefs.adapt, hints: prefs.hints, limit: Number(prefs.limit), autoFace: prefs.autoFace,
   })
   menu.hidden = true
@@ -594,7 +606,7 @@ function react(events: SimEvent[], now: number) {
 // ---------- Loop ----------
 
 function freshDemo() {
-  const w = makeWorld(['messer'], ['dane_axe'], 260)
+  const w = makeWorld(LOADOUTS.find(l => l.id === prefs.loadout)?.weapons.slice() ?? ['messer'], ['dane_axe'], 260)
   const r = { rng: 11 }
   const mk = (n: number) => makeBrain(Array.from({ length: 60 }, () => STYLES[n].next(r)), { block: 0.6, counter: 0.3, reaction: 220 }, 40 + n)
   w.f.forEach((f) => (f.hp = 1e6))
@@ -627,6 +639,7 @@ function frame(now: number) {
     updateHud(now)
     return
   }
+  if (prefs.tab === 'armory') return
   scene.setFirstPerson(false)
   if (lesson) {
     const was = Math.floor(lesson.at)

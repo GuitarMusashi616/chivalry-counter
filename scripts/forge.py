@@ -158,6 +158,66 @@ for i in range(4):
     turn(iron,[(-2,6),(2,6),(5,3)],.75,0,9-i*4)
 finish('boot')
 
+# Kettle hat and riveted brigandine. Local +Y faces the opponent.
+turn(iron,[(0,13),(8,11),(17,11)],1.09)
+turn(black,[(11,11.3),(17,11.6)],1.14)
+turn(steel,[(14,19),(15,19.3),(20,12),(25,11),(28,7),(29,1)],1.08)
+turn(edge,[(14,19.2),(14.7,19.6)],1.08)
+turn(hide,[(19,13.6),(21,12.3)],1.09)
+box(steel,0,13,12,2.6,1.6,10)
+for i in range(16):
+    a=tau*i/16
+    stud(13*sin(a),14*cos(a),20)
+finish('footman_helm')
+turn(cloth,[(66,26),(82,23),(105,17),(129,24),(140,23),(148,11)],.73,n=72,folds=.034)
+turn(linen,[(68,26),(70,25.7)],.74,n=72,folds=.034)
+turn(hide,[(88,23),(107,19),(128,25),(138,25),(145,18)],.77)
+for z,r in [(92,22.6),(103,20.3),(114,21.3),(125,24.5),(136,25.3)]:
+    turn(iron,[(z,r),(z+1,r+.15)],.78)
+    for i in range(18):
+        a=tau*i/18
+        stud(r*sin(a),.78*r*cos(a),z,.67)
+for s in (-1,1):
+    turn(steel,[(133,10),(137,10.8),(144,8),(147,3)],1.15,s*23)
+    turn(edge,[(133,10.3),(134,10.6)],1.16,s*23)
+    box(hide,s*14,14,92,8,5,13)
+    stud(s*14,17,94,1)
+turn(iron,[(96,22.5),(102,21)],.81)
+box(gold,0,17.8,99,8,1,6)
+turn(cloth,[(140,22),(146,16),(153,11)],.85,n=48,folds=.04)
+finish('footman_cuirass')
+
+# Vanguard in a fluted great helm, padded mantle and split surcoat.
+turn(iron,[(0,12),(6,12.4),(23,12),(27,10),(28,1)],1.16,n=12)
+turn(steel,[(1,12.3),(5,13),(14,12.8)],1.16,n=12)
+turn(black,[(14,12.6),(17,12.6)],1.17,n=12)
+turn(steel,[(17,12.9),(24,12.4),(26,11.7)],1.17,n=12)
+for z,r in [(1,12.7),(17,13.1),(25,12.4)]:
+    turn(gold,[(z,r),(z+1,r)],1.18,n=12)
+box(gold,0,15,13,2.5,1.1,25)
+for s in (-1,1):
+    for i in range(4):
+        x=s*(3+1.8*i)
+        box(black,x,15-.32*abs(x),8,.85,1.6,5)
+        stud(x,14.9-.32*abs(x),21)
+finish('vanguard_helm')
+turn(iron,[(74,24),(105,18),(132,24),(144,18),(155,9)],.73,n=48,folds=.025)
+turn(cloth,[(72,25),(99,20),(107,19),(130,25),(142,22)],.76,n=72,folds=.042)
+for s in (-1,1):
+    for side in (-1,1):
+        loft([[(s*x,side*y+d,z) for x,y in ((1,r),(15,r-3),(15,r-2),(1,r+1))]
+              for r,z,d in [(21,54,0),(19,75,0),(15,99,0)]],cloth,False)
+    turn(hide,[(131,8),(139,10),(144,7)],1.18,s*22)
+turn(hide,[(95,21.5),(102,21)],.81)
+box(gold,0,17.7,98,7,1,6)
+for side in (-1,1):
+    loft([[(x+u,side*(y+d),z) for u,d in ((-3,0),(3,0),(3,1),(-3,1))]
+          for x,y,z in [(-15,12,99),(-7,16,112),(3,20,127),(17,14,143)]],hide,False)
+    stud(2,side*21.5,126,2)
+for z,r in [(133,31),(137,29),(141,25),(145,21),(149,16)]:
+    turn(cloth,[(z,r),(z+3,r+.5),(z+8,r-6)],.71,n=72,folds=.032)
+finish('vanguard_cuirass')
+
 # Weapon origins sit inside the leading hand.
 data=json.loads(Path('src/data/weapons.json').read_text())['weapons']
 for name,w in data.items():
@@ -167,7 +227,21 @@ for name,w in data.items():
     for i in range(tail,6,2):
         turn(iron,[(i,1.87),(i+.45,1.87)],.9)
     turn(gold,[(tail-4,1),(tail-2,3),(tail,2.7),(tail+1,1.9)])
-    if 'axe' in name or 'mace' in name:
+    if name.endswith('hammer'):
+        pole=name=='polehammer'
+        sledge=name=='sledgehammer'
+        z=h-(32 if pole else 9)
+        turn(oak,[(5,2),(z,2.35)])
+        turn(iron,[(z-24,2.6),(z+7,3),(h,.16 if pole else 2.7)])
+        for at in (6,z-24,z-18,z+5):
+            turn(gold,[(at,2.85),(at+1.5,2.9)])
+        box(iron,0,0,z,19,9,12)
+        for side in (-1,1):
+            profile=[(8,4),(12,5.5),(14,5)] if sledge or side==1 else [(8,4),(17,2),(24,.15)]
+            loft([[(side*x,y*r,z+t*r-(x-8)*.4) for y,t in ((1,1),(-1,1),(-1,-1),(1,-1))]
+                  for x,r in profile],steel,False)
+        stud(0,4.5,z,1.7)
+    elif 'axe' in name or 'mace' in name:
         turn(oak,[(5,1.95),(h-30,1.6),(h-4,2.2)])
         turn(iron,[(h-35,2),(h-3,3),(h,1)])
         for z in (5,10,h-36,h-31,h-5):
@@ -189,8 +263,8 @@ for name,w in data.items():
                        for y in (t,-t)] for d,t,z,top in ((2,1,-26,-2),(r-1,.75,-16,-6),(r,.2,-14,-7))],steel,False)
     else:
         knife=name=='throwing_knife'
-        wide=1.55 if knife else 3.6 if name=='messer' else 2.65
-        span=3 if knife else 9 if name=='short_sword' else 14
+        wide=1.55 if knife else 3.6 if name=='messer' else 3.5 if name=='greatsword' else 2.65
+        span=3 if knife else 9 if name=='short_sword' else 19 if name=='greatsword' else 14
         loft([[(x*span,y,6+z+abs(x)**2*2) for y,z in ((-1,-1),(1,-1),(1,1),(-1,1))]
               for x in (-1,-.9,-.6,0,.6,.9,1)],gold,False)
         turn(iron,[(4,2.3),(6,3.4),(9,2.3)],.8)

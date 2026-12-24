@@ -207,3 +207,35 @@ kbd { font: 500 14px/1 'Barlow', sans-serif; border: 1px solid rgba(241, 237, 22
   .log li { grid-template-columns: 20px 1fr; }
   .log li > :last-child { grid-column: 2; }
 }
+
+/* Armory */
+#menu.armory { width: 100%; background: linear-gradient(120deg, #10151e, #1b2533); }
+.armory .page { display: grid; grid-template-columns: 1fr clamp(300px, 29vw, 430px); align-items: start; gap: 32px; }
+.armory .page, .armory .brand, .armory .tabs { padding-inline: max(4vw, (100vw - 1440px) / 2); }
+.filters { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin-bottom: 20px; }
+.filters :disabled { opacity: .55; }
+.rack { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(165px, 45%), 1fr)); gap: 12px; }
+.rack button, .specs { border: 1px solid var(--line); background: radial-gradient(ellipse at 50% 25%, #344356, #171e29 85%); border-radius: 5px; }
+.rack button { padding: 6px 8px 14px; cursor: pointer; font: 600 19px/1.2 var(--cond); }
+.rack button:hover { border-color: var(--dim); }
+.rack button[aria-pressed=true] { border-color: var(--gold); background: radial-gradient(ellipse at 50% 25%, #544632, #221f1c); }
+.armory img { display: block; width: 100%; filter: drop-shadow(3px 6px 4px #0009); }
+.armory small { display: block; margin-top: 5px; color: var(--dim); font: 500 14px 'Barlow', sans-serif; }
+.specs { position: sticky; top: 0; padding: 22px; max-height: calc(100dvh - 174px); overflow: auto; }
+.specs small { color: var(--gold); text-transform: uppercase; letter-spacing: .13em; }
+.specs h2 { font: 600 clamp(22px, 2vw, 32px)/1.2 'Cinzel', serif; margin-top: 6px; }
+.specs h3 { font-size: 22px; margin-top: 12px; }
+.specs img { max-height: 22vh; object-fit: contain; }
+.specs p, .specs a { display: block; margin-top: 10px; color: var(--dim); font-size: 14px; }
+.specs a { color: var(--gold); }
+.metric { margin-top: 11px; font-size: 15px; }
+.metric strong { float: right; font-variant-numeric: tabular-nums; }
+.metric div { height: 5px; margin-top: 5px; background: #ffffff1c; }
+.metric i { display: block; height: 100%; background: linear-gradient(90deg, #b5812b, #f6d57e); }
+@media (max-width: 700px) {
+  .armory .page { display: flex; gap: 16px; }
+  .arsenal, .specs { width: 100%; flex: none; }
+  .specs { position: static; max-height: none; }
+  .filters { gap: 5px; }
+  .filters select { padding-inline: 4px; }
+}
