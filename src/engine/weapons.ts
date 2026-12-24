@@ -1,5 +1,6 @@
 import data from '../data/weapons.json'
 import { rules } from './rules'
+import type { ClassId } from './classes'
 
 export type Strike = 'slash' | 'overhead' | 'stab'
 export type MoveType = Strike | 'jab' | 'kick' | 'special' | 'throw'
@@ -41,36 +42,37 @@ export const DATA_COMMIT = data.commit
 export const MELEE_IDS = Object.keys(WEAPONS).filter((id) => WEAPONS[id].slash)
 
 export const CLASS_OF = {
-  Officer: 'Knight', Guardian: 'Knight', Crusader: 'Knight',
-  Poleman: 'Footman', 'Man-at-Arms': 'Footman', 'Field Engineer': 'Footman',
-  Ambusher: 'Vanguard', Devastator: 'Vanguard', Raider: 'Vanguard',
+  Officer: 'knight', Guardian: 'knight', Crusader: 'knight',
+  Poleman: 'footman', 'Man-at-Arms': 'footman', 'Field Engineer': 'footman',
+  Ambusher: 'vanguard', Devastator: 'vanguard', Raider: 'vanguard',
 } as const
-export type FighterClass = typeof CLASS_OF[keyof typeof CLASS_OF]
+export interface Loadout {
+  id: string
+  name: string
+  cls: ClassId
+  subclass: keyof typeof CLASS_OF
+  weapons: string[]
+  offhand?: { id: string; count: number }
+}
 
-function loadout(id: string, subclass: keyof typeof CLASS_OF, ...weapons: string[]) {
-  const fighterClass = CLASS_OF[subclass]
+function loadout(id: string, subclass: keyof typeof CLASS_OF, weapons: string[], knives = 0): Loadout {
+  const offhand = knives ? { id: 'throwing_knife', count: knives } : undefined
   const primary = weapons[0] === weapons[1] ? 'Two Dane Axes' : WEAPONS[weapons[0]].name
-  return { id, fighterClass, subclass, name: `${subclass} · ${primary}`, weapons }
+  return { id, cls: CLASS_OF[subclass], offhand, subclass, name: `${subclass} · ${primary}`, weapons }
 }
 export const LOADOUTS = [
-  loadout('officer', 'Officer', 'longsword', 'mace', 'throwing_knife'),
-  loadout('officer-hm', 'Officer', 'heavy_mace', 'mace', 'throwing_knife'),
-  loadout('guardian', 'Guardian', 'warhammer'),
-  loadout('crusader-m', 'Crusader', 'messer'),
-  loadout('crusader-x', 'Crusader', 'executioners_axe'),
-  loadout('poleman', 'Poleman', 'polehammer'),
-  loadout('man-at-arms', 'Man-at-Arms', 'sword'),
-  loadout('engineer', 'Field Engineer', 'sledgehammer'),
-  loadout('ambusher', 'Ambusher', 'short_sword', 'throwing_knife'),
-  loadout('devastator', 'Devastator', 'greatsword'),
-  loadout('raider', 'Raider', 'dane_axe', 'dane_axe'),
+  loadout('officer', 'Officer', ['longsword', 'mace'], 4),
+  loadout('officer-hm', 'Officer', ['heavy_mace', 'mace'], 4),
+  loadout('guardian', 'Guardian', ['warhammer']),
+  loadout('crusader-m', 'Crusader', ['messer']),
+  loadout('crusader-x', 'Crusader', ['executioners_axe']),
+  loadout('poleman', 'Poleman', ['polehammer']),
+  loadout('man-at-arms', 'Man-at-Arms', ['sword']),
+  loadout('engineer', 'Field Engineer', ['sledgehammer']),
+  loadout('ambusher', 'Ambusher', ['short_sword'], 7),
+  loadout('devastator', 'Devastator', ['greatsword']),
+  loadout('raider', 'Raider', ['dane_axe', 'dane_axe']),
 ]
-
-// Weapon-only opponents and lesson actors use a representative loadout.
-export function defaultClass(primary: string): FighterClass {
-  if (primary === 'throwing_knife') return 'Vanguard'
-  return LOADOUTS.find(l => l.weapons[0] === primary)?.fighterClass ?? 'Knight'
-}
 
 /** Timings for any move. Jab and kick come from the shared defaults and have no hold phase. */
 export function timingOf(weapon: Weapon, type: MoveType, heavy = false): Timing {
@@ -89,6 +91,9 @@ export function timingOf(weapon: Weapon, type: MoveType, heavy = false): Timing 
   const s = weapon[type]
   return s ? s[heavy ? 'heavy' : 'light'] : weapon.throw
 }
+
+/** A knife from the free hand: no hold phase, and the main weapon stays out. */
+export const offhandTiming = (id: string): Timing => ({ ...WEAPONS[id].throw, holding: 0, windup: rules.knifeWindup })
 
 export function rangeOf(weapon: Weapon, type: MoveType, alt = false): number {
   if (type === 'jab') return rules.jabRange

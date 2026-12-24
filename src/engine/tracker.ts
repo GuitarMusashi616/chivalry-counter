@@ -3,7 +3,8 @@
 import { rules } from './rules'
 import type { Move, SimEvent } from './sim'
 
-export type Result = 'countered' | 'blocked' | 'guarded' | 'hit' | 'kicked' | 'avoided' | 'stopped'
+/** `shrugged`: a kick that landed while you were not holding block, so it cost 5 health and nothing else. */
+export type Result = 'shrugged' | 'countered' | 'blocked' | 'guarded' | 'hit' | 'kicked' | 'avoided' | 'stopped'
 export interface Exchange {
   /** Attack type per step: more than one entry means it feinted. */
   types: string[]
@@ -52,12 +53,12 @@ export class Tracker {
       if (e.k === 'blockUp' && e.who === 0) {
         this.lateBlock(e.t)
       } else if (e.k === 'blockDown' && e.who === 0) this.blockDown = e.t
-      else if (e.k === 'dodge') continue
+      else if (e.k === 'dodge' || e.k === 'stamina') continue
       else if (e.k === 'stunned') {
         if (e.who === 1 && e.cause === 'kick') this.s.kickStuns++
         if (e.who === 0 && e.cause === 'kick') {
           const last = this.s.exchanges.at(-1)
-          if (last?.result === 'hit') {
+          if (last?.result === 'shrugged') {
             last.result = 'kicked'
             last.note = 'You were holding block when the kick landed. Raise it later, or attack out of it.'
           }
@@ -125,6 +126,7 @@ export class Tracker {
       case 'hit':
         this.s.taken += e.damage
         this.hurtAt = e.t
+        if (e.move.type === 'kick') return settle('shrugged', 'A kick landed, but you were not holding block, so no stun.')
         return settle('hit', e.aimOff !== undefined
           ? `You were looking ${e.aimOff}° away from the swing. Protection only covers where you look.`
           : this.whyHit(e.move, e.t))
@@ -133,14 +135,15 @@ export class Tracker {
 
   private whyHit(enemy: Move, t: number): string {
     const m = this.mine
-    if (enemy.type === 'kick') return 'A kick landed, but you were not holding block, so no stun.'
     if (m && m.startedAt >= enemy.startedAt - 200 && t - m.startedAt < 1500) {
       const ago = t - m.startedAt
       if (m.origin === 'counter') {
         if (m.type !== enemy.type) return `Wrong type: you countered with ${m.type}, they threw ${enemy.type}.`
         return `Right type, ${ago - rules.guardMs} ms too early. Wait until the swing is on its way.`
       }
-      if (m.type === 'jab' || m.type === 'kick') return `Your ${m.type} did not stop it: it was already on its way.`
+      if (m.type === 'jab' && enemy.heavy && !rules.jabStopsHeavy) return 'A jab cannot stop a heavy. Block or counter it.'
+      if (m.type === 'kick') return 'A kick never stops a swing. Only a held block feels it.'
+      if (m.type === 'jab') return `Your ${m.type} did not stop it: it was already on its way.`
       if (m.origin === 'opener') return `You swung without blocking first, so your ${m.type} did not count as a counter.`
       if (m.origin === 'combo') return 'You kept swinging into their turn.'
       return 'Your protection had already run out.'

@@ -5,19 +5,19 @@ import { makeWorld, noInput, step } from '../src/engine/sim'
 
 describe('Armory', () => {
   it('covers every weapon and all nine subclasses', () => {
-    const weapons = new Set(LOADOUTS.flatMap(l => l.weapons))
+    const weapons = new Set(LOADOUTS.flatMap(l => l.offhand ? [...l.weapons, l.offhand.id] : l.weapons))
     expect(new Set(catalog('slash', false, 'name').map(e => e.w.id))).toEqual(weapons)
     expect(new Set(LOADOUTS.map(l => l.subclass))).toEqual(new Set(Object.keys(CLASS_OF)))
-    expect(CLASS_OF.Officer).toBe('Knight')
-    expect(CLASS_OF.Ambusher).toBe('Vanguard')
-    expect(CLASS_OF.Poleman).toBe('Footman')
+    expect(CLASS_OF.Officer).toBe('knight')
+    expect(CLASS_OF.Ambusher).toBe('vanguard')
+    expect(CLASS_OF.Poleman).toBe('footman')
   })
 
-  it('keeps the selected armor when an officer switches to knives', () => {
-    const world = makeWorld(['longsword', 'throwing_knife'], ['polehammer'], 260)
+  it('keeps the selected armor when an officer switches to a mace', () => {
+    const world = makeWorld(['longsword', 'mace'], ['polehammer'], 260, [{ cls: 'knight' }, { cls: 'footman' }])
     step(world, [{ ...noInput(), presses: [{ cmd: 'swap', slot: 1 }] }, noInput()])
     expect(world.f[0].slot).toBe(1)
-    expect(world.f.map(f => f.fighterClass)).toEqual(['Knight', 'Footman'])
+    expect(world.f.map(f => f.cls)).toEqual(['knight', 'footman'])
   })
 
   it('reports base damage and full startup for the selected swing', () => {

@@ -49,6 +49,7 @@ button, select, input { font: inherit; color: inherit; }
 .field > div { display: flex; justify-content: space-between; }
 select, input[type='number'] { width: 100%; background: #1c2433; border: 1px solid var(--line); border-radius: 4px; padding: 8px 10px; color: var(--text); font-size: 15px; }
 input[type='range'] { width: 100%; accent-color: var(--gold); margin: 6px 0; }
+.classnote { grid-column: 1 / -1; color: var(--dim); font-size: 14.5px; }
 .check { display: flex; gap: 9px; align-items: center; color: var(--text); font-size: 15px; cursor: pointer; }
 .check input { accent-color: var(--gold); width: 17px; height: 17px; }
 .go { background: var(--gold); color: #1b1503; border: 0; border-radius: 4px; padding: 12px 22px; font: 600 21px/1.2 var(--cond); cursor: pointer; }
@@ -116,6 +117,12 @@ body:has(#hud:not([hidden])) #view { cursor: none; }
 .hitmark i:nth-child(4) { transform: rotate(315deg) translateX(15px); }
 .hitmark.kill i { background: #ff4a36; width: 30px; height: 4px; }
 
+/* Follow-up window */
+.follow { position: absolute; width: 72px; height: 72px; left: -36px; top: -36px; overflow: visible; filter: drop-shadow(0 0 3px rgba(0, 0, 0, 0.9)); }
+.follow circle { fill: none; stroke: #63e08a; stroke-width: 5; }
+.follow .bed { stroke: rgba(10, 14, 20, 0.6); }
+.followword { position: absolute; bottom: 42px; left: 0; transform: translateX(-50%); font-size: 17px; color: #8ff0ad; }
+
 /* Over the opponent */
 .foe { position: absolute; transform: translate(-50%, -100%); display: grid; justify-items: center; gap: 5px; text-align: center; }
 .foe .shield { width: 30px; height: 34px; }
@@ -151,6 +158,10 @@ body:has(#hud:not([hidden])) #view { cursor: none; }
 .meters .st .now { background: linear-gradient(#f0d060, #d7ab33 50%, #bd9128); }
 .meters .st .lost { background: #7c5f1c; }
 
+.change { align-self: end; margin-left: 10px; font: 600 24px/1 var(--cond); font-variant-numeric: tabular-nums; }
+.change.up { color: #f0d060; }
+.change.down { color: var(--red); }
+
 /* The opponent: a thin health line under the crosshair, with their weapon's name */
 .plate { position: absolute; left: 50%; top: 76.6%; transform: translateX(-50%); display: grid; justify-items: center; font-family: 'Cinzel', Georgia, serif; font-weight: 600; text-transform: uppercase; color: #ffe27a; text-shadow: 0 0 4px #000, 0 1px 2px #000; line-height: 1.15; }
 .foehp { position: relative; width: calc(195 * 100vh / 720); height: calc(4 * 100vh / 720); background: rgba(0, 0, 0, 0.55); margin-bottom: 6px; box-shadow: 0 0 3px rgba(0, 0, 0, 0.8); }
@@ -159,6 +170,23 @@ body:has(#hud:not([hidden])) #view { cursor: none; }
 .plate small { font-size: 13px; }
 .plate b { font-size: 18px; font-weight: 600; }
 .held { position: absolute; right: 24px; bottom: 22px; font: 600 18px/1.2 'Cinzel', Georgia, serif; text-transform: uppercase; text-shadow: 0 0 4px #000, 0 1px 2px #000; }
+
+.held { text-align: right; }
+.held small { display: block; margin-top: 4px; font-size: 15px; }
+.held small span { display: block; font: 500 13.5px/1.3 'Barlow', sans-serif; text-transform: none; color: #e2e0d8; }
+.held small.off { opacity: 0.6; }
+
+/* The last analysis, beside the fight */
+.analysis { position: absolute; right: 22px; top: 96px; width: min(320px, 30vw); display: grid; gap: 8px; background: rgba(17, 23, 34, 0.8); border-radius: 8px; padding: 12px 16px 13px; text-shadow: none; }
+.analysis header { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; }
+.analysis h2 { font-size: 23px; }
+.analysis h2.good { color: #8fdca0; }
+.analysis h2.bad { color: var(--red); }
+.analysis header p { color: var(--dim); font-size: 13.5px; }
+.analysis .log li { grid-template-columns: 16px 1fr; gap: 0 8px; font-size: 15px; line-height: 1.35; }
+.analysis .log li > :last-child { grid-column: 2; color: var(--dim); font-size: 14px; }
+.analysis .log li.mine > :nth-child(2) { color: var(--gold); }
+.analysis .keysline { font-size: 13.5px; }
 
 .aid { position: absolute; left: 50%; bottom: 12px; transform: translateX(-50%); display: grid; justify-items: center; gap: 6px; width: min(560px, 92vw); }
 .hint { background: var(--panel); border-radius: 6px; padding: 5px 16px 7px; text-align: center; text-shadow: none; }

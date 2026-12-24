@@ -3,6 +3,7 @@
 // mark, kill points off to the right.
 import type { Move, SimEvent, World } from './engine/sim'
 import { attacking, isLive } from './engine/sim'
+import { rules } from './engine/rules'
 import { KILL_POINTS } from './session'
 
 const TYPE: Record<string, string> = { throw: 'throw', special: 'special', jab: 'jab', kick: 'kick', slash: 'slash', overhead: 'overhead', stab: 'stab' }
@@ -27,6 +28,7 @@ export class Readout {
   private ring = { kind: '', until: 0 }
   private mark = { damage: 0, kill: false, until: 0 }
   private points = { until: 0 }
+  private stamina = { amount: 0, until: 0 }
   /** Your attack was just stopped: show their shield, with a sword through it. */
   private stoppedUntil = 0
 
@@ -37,6 +39,7 @@ export class Readout {
   feed(events: SimEvent[], now: number) {
     for (const e of events) {
       if (e.k === 'dodge' && e.who === 0) this.say(now, 'Dodge')
+      if (e.k === 'stamina' && e.who === 0) this.stamina = { amount: Math.round(e.amount), until: now + 1100 }
       if (e.k === 'stunned') {
         if (e.who === 0 && e.cause === 'kick') this.say(now, 'Kicked', 'your block was up', 'bad', 1600)
         else if (e.cause === 'exhausted') this.say(now, e.who === 0 ? 'Out of stamina' : 'Block broken', '', e.who === 0 ? 'bad' : 'gold', 1600)
@@ -65,7 +68,10 @@ export class Readout {
           case 'whiff': this.say(now, 'Missed', name); break
           case 'blocked': case 'guarded': this.say(now, 'Blocked', name); this.stoppedUntil = now + 1100; break
           case 'countered': this.say(now, 'Countered', name); this.stoppedUntil = now + 1100; break
-          case 'hit': this.mark = { damage: e.damage, kill: false, until: now + 900 }; break
+          case 'hit':
+            this.mark = { damage: e.damage, kill: false, until: now + 900 }
+            if (e.shrugged) this.say(now, 'Shrugged off', 'a jab cannot stop a heavy', 'bad', 1500)
+            break
           case 'kill':
             this.mark = { ...this.mark, kill: true, until: now + 1400 }
             this.points.until = now + 2200
@@ -83,6 +89,11 @@ export class Readout {
     }
   }
 
+  /** The last sudden change to your stamina, shown beside its bar. */
+  staminaChange(now: number): number {
+    return now < this.stamina.until ? this.stamina.amount : 0
+  }
+
   html(w: World, now: number): string {
     const [me, them] = w.f
     const ring = now < this.ring.until ? this.ring.kind : ''
@@ -91,7 +102,10 @@ export class Readout {
     const icon = theirs ? shield('c', them.stamina / 100, SWORD) : mine ? shield('c', me.stamina / 100) : '<i class="dot"></i>'
     const l = this.line && now < this.line.until ? this.line : null
     const hit = now < this.mark.until
-    return `<div class="icon ${ring}">${icon}${hit ? `<span class="hitmark ${this.mark.kill ? 'kill' : ''}"><i></i><i></i><i></i><i></i></span>` : ''}</div>
+    // Your follow-up window: a ring that empties clockwise, gone once you swing.
+    const left = Math.round(Math.max(0, (me.initiativeUntil - w.t) / rules.initiativeMs) * 100)
+    const follow = left > 0 ? `<svg class="follow" viewBox="0 0 72 72" role="img" aria-label="Follow up now"><circle cx="36" cy="36" r="31" class="bed"/><circle cx="36" cy="36" r="31" pathLength="100" stroke-dasharray="${left} 100" transform="rotate(-90 36 36)"/></svg><span class="followword">Follow up</span>` : ''
+    return `<div class="icon ${ring}">${icon}${follow}${hit ? `<span class="hitmark ${this.mark.kill ? 'kill' : ''}"><i></i><i></i><i></i><i></i></span>` : ''}</div>
       ${hit ? `<div class="damage">${this.mark.damage}</div>` : ''}
       ${l ? `<div class="move ${l.tone}">${l.main}${l.sub ? `<small>${l.sub}</small>` : ''}</div>` : ''}
       ${now < this.points.until ? `<div class="points"><b>+${KILL_POINTS}</b> Kill</div>` : ''}`

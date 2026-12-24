@@ -8,7 +8,8 @@
 //   counter guard - brief protection after starting a counter. Until it has
 //                   caught something, it only stops the attack type it matches.
 import { rules } from './rules'
-import { defaultClass, type FighterClass, WEAPONS, isStrike, rangeOf, timingOf, CONTACT, type MoveType, type Strike, type Timing } from './weapons'
+import { WEAPONS, isStrike, offhandTiming, rangeOf, timingOf, CONTACT, type MoveType, type Strike, type Timing } from './weapons'
+import { damageTo, statsOf, type ClassId } from './classes'
 import { PIVOT_Y, aimOff, dist, segmentHitsBody, swingSegment, wrap, yawTo, type Body, type V3 } from './geometry'
 
 export const DT = 5
@@ -23,6 +24,8 @@ export interface Move {
   alt: boolean
   origin: Origin
   feinted: boolean
+  /** Thrown from the free hand, leaving the main weapon where it is. */
+  offhand: boolean
   /** Has it touched, or been stopped? */
   resolved: boolean
   startedAt: number
@@ -35,7 +38,7 @@ export interface Guard {
   proven: boolean
 }
 export interface Press {
-  cmd: MoveType | 'feint' | 'dodge' | 'swap'
+  cmd: MoveType | 'knife' | 'feint' | 'dodge' | 'swap'
   alt?: boolean
   slot?: number
 }
@@ -46,7 +49,7 @@ export interface Input {
   dpitch: number
   block: boolean
   crouch: boolean
-  /** Attack button still held: turns a light into a heavy at the end of the hold phase. */
+  /** Attack button still held: turns a light into a heavy, any time before the release. */
   hold: boolean
   presses: Press[]
 }
@@ -54,12 +57,17 @@ export const noInput = (): Input => ({
   forward: 0, strafe: 0, dyaw: 0, dpitch: 0, block: false, crouch: false, hold: false, presses: [],
 })
 
+/** What a fighter brings besides weapons. */
+export interface Kit { cls?: ClassId; offhand?: { id: string; count: number } }
 export interface Fighter extends Body {
+  cls: ClassId | null
+  maxHp: number
+  maxStamina: number
   hp: number
   stamina: number
-  fighterClass: FighterClass
   loadout: string[]
   slot: number
+  offhand: string | null
   ammo: number
   phase: Phase
   t: number
@@ -72,6 +80,10 @@ export interface Fighter extends Body {
   blockHeld: boolean
   guard: Guard | null
   riposteUntil: number
+  /** You landed a hit: until then, your next swing is a fast follow-up. */
+  initiativeUntil: number
+  /** How long the attack button has been down during this move. */
+  holdFor: number
   buffer: { press: Press; at: number } | null
   jabReady: number
   kickReady: number
@@ -88,6 +100,7 @@ export interface Projectile {
   pos: V3
   vel: V3
   damage: number
+  damageType: string
   born: number
 }
 export interface World {
@@ -99,28 +112,35 @@ export interface World {
 
 export type SimEvent =
   | { k: 'start' | 'feint' | 'whiff' | 'cancel' | 'windup'; who: number; t: number; move: Move }
-  /** `aimOff` is set when the victim was protected but looking this many degrees away. */
-  | { k: 'hit'; who: number; t: number; move: Move; damage: number; aimOff?: number }
+  /**
+   * `aimOff` is set when the victim was protected but looking this many degrees away,
+   * `shrugged` when a jab failed to stop a heavy.
+   */
+  | { k: 'hit'; who: number; t: number; move: Move; damage: number; aimOff?: number; shrugged?: boolean }
   | { k: 'kill'; who: number; t: number; move: Move }
   | { k: 'blocked' | 'countered'; who: number; t: number; move: Move }
   | { k: 'guarded'; who: number; t: number; move: Move; guard: 'riposte' | 'counter' }
   | { k: 'interrupted'; who: number; t: number; move: Move }
   | { k: 'stunned'; who: number; t: number; cause: 'kick' | 'jab' | 'hit' | 'exhausted' }
   | { k: 'blockUp' | 'blockDown' | 'dodge'; who: number; t: number }
-/** In every attack event, `who` is the attacker. In stunned/block/dodge it is the fighter it happens to. */
+  /** A sudden change worth showing: a blocked hit, a counter, a landed swing. */
+  | { k: 'stamina'; who: number; t: number; amount: number }
+/** In every attack event, `who` is the attacker. In stunned/block/dodge/stamina it is the fighter it happens to. */
 
-export const MAX_HP = 150
 const DOWN_MS = 1700
 
-export function makeFighter(loadout: string[], x: number, z: number, yaw: number): Fighter {
+export function makeFighter(loadout: string[], x: number, z: number, yaw: number, kit: Kit = {}): Fighter {
+  const cls = kit.cls ?? null
+  const { hp, stamina } = statsOf(cls)
   return {
-    x, z, yaw, pitch: 0, crouch: false, hp: MAX_HP, stamina: 100, fighterClass: defaultClass(loadout[0]), loadout, slot: 0, ammo: 6,
-    phase: 'idle', t: 0, dur: 0, move: null, blocking: false, blockSince: 0, blockHeld: false, guard: null, riposteUntil: -1, buffer: null,
+    x, z, yaw, pitch: 0, crouch: false, cls, maxHp: hp, maxStamina: stamina, hp, stamina, loadout, slot: 0,
+    offhand: kit.offhand?.id ?? null, ammo: kit.offhand?.count ?? 6,
+    phase: 'idle', t: 0, dur: 0, move: null, blocking: false, blockSince: 0, blockHeld: false, guard: null, riposteUntil: -1, initiativeUntil: -1, holdFor: 0, buffer: null,
     jabReady: 0, kickReady: 0, specialReady: 0, dodgeReady: 0, dodgeX: 0, dodgeZ: 0, spentAt: -9999, speed: 0,
   }
 }
-export function makeWorld(a: string[], b: string[], gap = 230): World {
-  return { t: 0, f: [makeFighter(a, 0, gap / 2, 0), makeFighter(b, 0, -gap / 2, Math.PI)], projectiles: [], nextId: 1 }
+export function makeWorld(a: string[], b: string[], gap = 230, kits: [Kit?, Kit?] = []): World {
+  return { t: 0, f: [makeFighter(a, 0, gap / 2, 0, kits[0]), makeFighter(b, 0, -gap / 2, Math.PI, kits[1])], projectiles: [], nextId: 1 }
 }
 const cloneFighter = (f: Fighter): Fighter => ({
   ...f, move: f.move && { ...f.move }, guard: f.guard && { ...f.guard }, buffer: f.buffer && { ...f.buffer },
@@ -131,7 +151,10 @@ export const cloneWorld = (w: World): World => ({
 })
 
 export const weaponOf = (f: Fighter) => WEAPONS[f.loadout[f.slot]]
-export const moveTiming = (f: Fighter, m: Move): Timing => timingOf(weaponOf(f), m.type, m.heavy)
+export const moveTiming = (f: Fighter, m: Move): Timing => (m.offhand ? offhandTiming(f.offhand!) : timingOf(weaponOf(f), m.type, m.heavy))
+/** Knives come out by themselves with a one-handed weapon. */
+export const canThrowKnife = (f: Fighter) => !!f.offhand && f.ammo > 0 && !weaponOf(f).twoHanded
+export const hasInitiative = (w: World, i: number) => w.t <= w.f[i].initiativeUntil
 export const attacking = (f: Fighter) =>
   !!f.move && (f.phase === 'holding' || f.phase === 'windup' || f.phase === 'release')
 /** An attack that can still land. */
@@ -177,7 +200,7 @@ export function step(w: World, inputs: [Input, Input]): SimEvent[] {
   separate(w)
   // Find all contacts before resolving any, so simultaneous hits trade.
   const contacts = [0, 1].filter((i) => touches(w, i))
-  for (const i of contacts) resolveContact(w, i, ev)
+  for (const i of contacts) resolveContact(w, i, contacts.length === 2, ev)
   stepProjectiles(w, ev)
   return ev
 }
@@ -193,6 +216,16 @@ function spend(w: World, f: Fighter, n: number) {
   f.spentAt = w.t
 }
 
+function gain(w: World, i: number, n: number, ev: SimEvent[]) {
+  const f = w.f[i]
+  f.stamina = Math.min(f.maxStamina, f.stamina + n)
+  ev.push({ k: 'stamina', who: i, t: w.t, amount: n })
+}
+function pay(w: World, i: number, n: number, ev: SimEvent[]) {
+  spend(w, w.f[i], n)
+  ev.push({ k: 'stamina', who: i, t: w.t, amount: -n })
+}
+
 function advance(w: World, i: number, inp: Input, ev: SimEvent[]) {
   const f = w.f[i]
   f.crouch = inp.crouch
@@ -201,6 +234,7 @@ function advance(w: World, i: number, inp: Input, ev: SimEvent[]) {
   f.pitch = Math.max(-1.2, Math.min(1.2, f.pitch + Math.max(-cap, Math.min(cap, inp.dpitch))))
 
   // Phase clock
+  f.holdFor = inp.hold ? f.holdFor + DT : 0
   f.t += DT
   if (f.t >= f.dur && f.phase !== 'idle') endPhase(w, i, inp, ev)
 
@@ -209,6 +243,15 @@ function advance(w: World, i: number, inp: Input, ev: SimEvent[]) {
   if (f.buffer) {
     if (tryPress(w, i, f.buffer.press, inp, ev)) f.buffer = null
     else if (w.t - f.buffer.at > 400) f.buffer = null
+  }
+
+  // Keeping the button down makes it a heavy, even if you only pressed it once the swing had begun.
+  // At the last moment of the windup, still being down is enough.
+  const held = f.holdFor >= rules.heavyHoldMs || (inp.hold && f.dur - f.t <= DT)
+  if (f.phase === 'windup' && f.move && !f.move.heavy && held && isStrike(f.move.type)) {
+    f.move.heavy = true
+    f.dur = windupMs(moveTiming(f, f.move), f.move.origin)
+    ev.push({ k: 'windup', who: i, t: w.t, move: { ...f.move } })
   }
 
   // Raising block cancels an attack that has not been released yet.
@@ -224,7 +267,7 @@ function advance(w: World, i: number, inp: Input, ev: SimEvent[]) {
   if (f.blocking !== was) ev.push({ k: f.blocking ? 'blockUp' : 'blockDown', who: i, t: w.t })
 
   if (f.blocking) spend(w, f, (rules.blockDrain * DT) / 1000)
-  else if (w.t - f.spentAt > 800) f.stamina = Math.min(100, f.stamina + (rules.staminaRegen * DT) / 1000)
+  else if (w.t - f.spentAt > 800) f.stamina = Math.min(f.maxStamina, f.stamina + (rules.staminaRegen * DT) / 1000)
   if (f.guard && w.t > f.guard.until) f.guard = null
 
   walk(f, inp)
@@ -256,7 +299,7 @@ function walk(f: Fighter, inp: Input) {
   }
   const mag = Math.hypot(inp.forward, inp.strafe)
   const slow = f.phase === 'stunned' ? 0.25 : f.blocking || f.crouch ? 0.6 : attacking(f) ? 0.8 : 1
-  f.speed = mag ? rules.walkSpeed * slow * (inp.forward < 0 ? 0.75 : 1) : 0
+  f.speed = mag ? rules.walkSpeed * statsOf(f.cls).speed * slow * (inp.forward < 0 ? 0.75 : 1) : 0
   if (!mag) return
   const d = (f.speed * DT) / 1000
   const [dx, dz] = heading(f.yaw, inp.forward / mag, inp.strafe / mag)
@@ -283,7 +326,7 @@ function endPhase(w: World, i: number, inp: Input, ev: SimEvent[]) {
   const f = w.f[i]
   const m = f.move
   if (m && f.phase === 'holding') {
-    if (inp.hold && isStrike(m.type)) m.heavy = true
+    if (f.holdFor >= rules.heavyHoldMs && isStrike(m.type)) m.heavy = true
     setPhase(f, 'windup', windupMs(moveTiming(f, m), m.origin))
     ev.push({ k: 'windup', who: i, t: w.t, move: { ...m } })
   } else if (m && f.phase === 'windup') {
@@ -293,7 +336,7 @@ function endPhase(w: World, i: number, inp: Input, ev: SimEvent[]) {
     if (!m.resolved && m.type !== 'throw') ev.push({ k: 'whiff', who: i, t: w.t, move: { ...m } })
     m.resolved = true
     setPhase(f, 'recovery', moveTiming(f, m).recovery)
-    if (m.type === 'throw' && weaponOf(f).slash) {
+    if (m.type === 'throw' && !m.offhand && weaponOf(f).slash) {
       // The weapon is gone: draw whatever is left.
       f.loadout = f.loadout.filter((_, n) => n !== f.slot)
       f.slot = 0
@@ -301,8 +344,8 @@ function endPhase(w: World, i: number, inp: Input, ev: SimEvent[]) {
   } else {
     // Knocked down: a fresh opponent takes their place.
     if (f.phase === 'down') {
-      f.hp = MAX_HP
-      f.stamina = 100
+      f.hp = f.maxHp
+      f.stamina = f.maxStamina
     }
     f.move = null
     setPhase(f, 'idle', 0)
@@ -317,6 +360,7 @@ function tryPress(w: World, i: number, p: Press, inp: Input, ev: SimEvent[]): bo
     if (f.phase !== 'idle') return false
     if (p.slot !== undefined && p.slot < f.loadout.length && p.slot !== f.slot) {
       f.slot = p.slot
+      f.initiativeUntil = -1
       setPhase(f, 'recovery', 400)
     }
     return true
@@ -331,6 +375,7 @@ function tryPress(w: World, i: number, p: Press, inp: Input, ev: SimEvent[]): bo
     f.move = null
     f.guard = null
     f.blocking = false
+    f.initiativeUntil = -1
     f.dodgeReady = w.t + rules.dodgeCooldown
     spend(w, f, rules.dodgeCost)
     setPhase(f, 'dodge', rules.dodgeMs)
@@ -343,14 +388,19 @@ function tryPress(w: World, i: number, p: Press, inp: Input, ev: SimEvent[]): bo
     return true
   }
 
-  let type: MoveType = p.cmd
+  const offhand = p.cmd === 'knife'
+  if (offhand && !canThrowKnife(f)) return true
+  let type: MoveType = p.cmd === 'knife' ? 'throw' : p.cmd
   const wpn = weaponOf(f)
   if (isStrike(type) && !wpn.slash) type = 'throw' // thrown weapons: attacking throws
   if (type === 'jab' && w.t < f.jabReady) return false
   if (type === 'kick' && w.t < f.kickReady) return false
   if (type === 'special' && (w.t < f.specialReady || !wpn.special)) return false
-  if (type === 'throw' && (wpn.slash ? f.loadout.length < 2 : f.ammo <= 0)) return true
+  if (type === 'throw' && !offhand && (wpn.slash ? f.loadout.length < 2 : f.ammo <= 0)) return true
   const alt = !!p.alt
+  const timing = offhand ? offhandTiming(f.offhand!) : timingOf(wpn, type)
+  // Having just landed a hit, you skip the hold phase and wait only for the combo time.
+  const followUp = isStrike(type) && hasInitiative(w, i)
 
   if (f.phase === 'idle' || (f.phase === 'blocked' && f.blocking)) {
     let origin: Origin = 'opener'
@@ -358,7 +408,9 @@ function tryPress(w: World, i: number, p: Press, inp: Input, ev: SimEvent[]): bo
       if (w.t <= f.riposteUntil) origin = 'riposte'
       else if (f.blocking && (isLive(enemy) || w.projectiles.some((q) => q.owner !== i))) origin = 'counter'
     }
-    begin(w, i, type, alt, origin, false, timingOf(wpn, type).holding, ev)
+    const quick = followUp && origin === 'opener'
+    if (quick) spend(w, f, rules.comboCost)
+    begin(w, i, type, alt, quick ? 'combo' : origin, false, quick ? timing.combo : timing.holding, ev, offhand)
     return true
   }
   if (canFeint(f)) {
@@ -368,23 +420,25 @@ function tryPress(w: World, i: number, p: Press, inp: Input, ev: SimEvent[]): bo
     const origin = isStrike(type) ? m.origin : 'opener'
     spend(w, f, rules.feintCost)
     ev.push({ k: 'feint', who: i, t: w.t, move: { ...m } })
-    begin(w, i, type, alt, origin, true, type === 'jab' || type === 'kick' ? 0 : rules.feintLead, ev)
+    begin(w, i, type, alt, origin, true, type === 'jab' || type === 'kick' ? 0 : rules.feintLead, ev, offhand)
     return true
   }
   if (f.move && f.phase === 'recovery') {
     // A finished swing flows into the next one: the combo time replaces the recovery.
     const prev = moveTiming(f, f.move)
     spend(w, f, rules.comboCost)
-    begin(w, i, type, alt, 'combo', false, timingOf(wpn, type).holding + prev.combo, ev)
+    begin(w, i, type, alt, 'combo', false, (followUp ? 0 : timing.holding) + prev.combo, ev, offhand)
     return true
   }
   return false
 }
 
-function begin(w: World, i: number, type: MoveType, alt: boolean, origin: Origin, feinted: boolean, lead: number, ev: SimEvent[]) {
+function begin(w: World, i: number, type: MoveType, alt: boolean, origin: Origin, feinted: boolean, lead: number, ev: SimEvent[], offhand = false) {
   const f = w.f[i]
-  const t = timingOf(weaponOf(f), type)
-  f.move = { id: w.nextId++, type, heavy: false, alt, origin, feinted, resolved: false, startedAt: w.t }
+  f.move = { id: w.nextId++, type, heavy: false, alt, origin, feinted, offhand, resolved: false, startedAt: w.t }
+  const t = moveTiming(f, f.move)
+  f.holdFor = 0
+  f.initiativeUntil = -1
   f.blocking = false
   if (type === 'jab') f.jabReady = w.t + rules.jabCooldown
   if (type === 'kick') f.kickReady = w.t + rules.kickCooldown
@@ -395,6 +449,7 @@ function begin(w: World, i: number, type: MoveType, alt: boolean, origin: Origin
     f.riposteUntil = -1
   } else if (origin === 'counter') {
     const proven = !!f.guard?.proven
+    if (!feinted) pay(w, i, rules.counterCost, ev)
     f.guard = { kind: 'counter', type: type as Strike, until: proven ? f.guard!.until : w.t + rules.guardMs, proven }
   } else f.guard = null
   setPhase(f, lead > 0 ? 'holding' : 'windup', lead > 0 ? lead : windupMs(t, origin))
@@ -412,15 +467,18 @@ function touches(w: World, i: number): boolean {
   return segmentHitsBody(a, b, w.f[1 - i])
 }
 
-function resolveContact(w: World, i: number, ev: SimEvent[]) {
+interface Hit { who: number; t: number; move: Move; shrugged?: boolean }
+function resolveContact(w: World, i: number, trade: boolean, ev: SimEvent[]) {
   const att = w.f[i], def = w.f[1 - i]
   const m = att.move
   if (!m || m.resolved) return // interrupted by the other side of a trade
   m.resolved = true
-  const at = { who: i, t: w.t, move: { ...m } }
+  const at: Hit = { who: i, t: w.t, move: { ...m } }
   const t = moveTiming(att, m)
+  if (isStrike(m.type)) gain(w, i, rules.hitGain, ev)
   const stopped = () => {
     att.guard = null
+    att.initiativeUntil = -1
     setPhase(att, 'blocked', rules.blockedMs)
   }
 
@@ -445,26 +503,31 @@ function resolveContact(w: World, i: number, ev: SimEvent[]) {
       return
     }
     if (def.blocking) {
-      spend(w, def, t.staminaDamage)
+      pay(w, 1 - i, t.staminaDamage, ev)
       ev.push({ k: 'blocked', ...at })
       stopped()
       if (def.stamina <= 0) {
         def.stamina = 30
+        def.initiativeUntil = -1
         stagger(w, 1 - i, 1000, 'exhausted', ev)
       } else if (m.type !== 'special') def.riposteUntil = w.t + rules.riposteWindow
       return
     }
   }
-  const dead = hurt(w, 1 - i, t.damage, at, ev, missedCover)
+  // A jab bounces off a swing that has already become a heavy: it hurts, but does not stop it.
+  const shrugged = m.type === 'jab' && isLive(def) && def.move!.heavy && !rules.jabStopsHeavy
+  if (shrugged) at.shrugged = true
+  const dead = hurt(w, 1 - i, m.type === 'jab' ? t.damage : damageTo(def.cls, t.damage, weaponOf(att).damageType), at, ev, missedCover)
+  if (isStrike(m.type)) att.initiativeUntil = trade ? -1 : w.t + rules.initiativeMs
+  def.initiativeUntil = -1
   if (weaponOf(att).damageType === 'Blunt' && isStrike(m.type)) setPhase(att, 'recovery', t.thwack)
-  if (dead) return
-  // An attack already in its release phase carries on, so both fighters can trade.
-  if (def.phase === 'release') return
+  // Two swings landing in the same instant trade. Otherwise the first to land stops the other.
+  if (dead || trade || shrugged) return
   stagger(w, 1 - i, m.type === 'jab' && attacking(def) ? rules.jabStun : rules.hitStun, m.type === 'jab' ? 'jab' : 'hit', ev)
 }
 
 /** Applies damage. Returns true if it killed. */
-function hurt(w: World, d: number, damage: number, at: { who: number; t: number; move: Move }, ev: SimEvent[], off?: number): boolean {
+function hurt(w: World, d: number, damage: number, at: Hit, ev: SimEvent[], off?: number): boolean {
   const def = w.f[d]
   def.hp -= damage
   ev.push({ k: 'hit', ...at, damage, ...(off !== undefined && { aimOff: off }) })
@@ -474,7 +537,7 @@ function hurt(w: World, d: number, damage: number, at: { who: number; t: number;
   def.guard = null
   def.blocking = false
   def.buffer = null
-  def.riposteUntil = -1
+  def.riposteUntil = def.initiativeUntil = -1
   setPhase(def, 'down', DOWN_MS)
   ev.push({ k: 'kill', ...at })
   return true
@@ -489,7 +552,7 @@ function catchWithGuard(w: World, d: number, at: { who: number; t: number; move:
   const g = def.guard!
   if (g.kind === 'counter' && !g.proven) {
     g.proven = true
-    def.stamina = Math.min(100, def.stamina + rules.counterRefund)
+    gain(w, d, rules.counterRefund, ev)
     ev.push({ k: 'countered', ...at })
   } else ev.push({ k: 'guarded', ...at, guard: g.kind })
   g.until = w.t + rules.guardMs
@@ -502,7 +565,7 @@ function stagger(w: World, i: number, ms: number, cause: 'kick' | 'jab' | 'hit' 
   f.move = null
   f.guard = null
   f.blocking = false
-  f.riposteUntil = -1
+  f.riposteUntil = f.initiativeUntil = -1
   setPhase(f, 'stunned', Math.max(ms, left))
   ev.push({ k: 'stunned', who: i, t: w.t, cause })
 }
@@ -515,9 +578,10 @@ function launch(w: World, i: number) {
   const dir: V3 = [-Math.sin(f.yaw) * cp, Math.sin(f.pitch), -Math.cos(f.yaw) * cp]
   w.projectiles.push({
     owner: i, moveId: f.move!.id, pos: [f.x + dir[0] * 30, 160, f.z + dir[2] * 30],
-    vel: [dir[0] * speed, dir[1] * speed + 40, dir[2] * speed], damage: moveTiming(f, f.move!).damage, born: w.t,
+    vel: [dir[0] * speed, dir[1] * speed + 40, dir[2] * speed], damage: moveTiming(f, f.move!).damage,
+    damageType: (f.move!.offhand ? WEAPONS[f.offhand!] : weaponOf(f)).damageType, born: w.t,
   })
-  if (!weaponOf(f).slash) f.ammo--
+  if (f.move!.offhand || !weaponOf(f).slash) f.ammo--
 }
 
 function stepProjectiles(w: World, ev: SimEvent[]) {
@@ -528,17 +592,17 @@ function stepProjectiles(w: World, ev: SimEvent[]) {
     p.pos = [p.pos[0] + p.vel[0] * dt, p.pos[1] + p.vel[1] * dt, p.pos[2] + p.vel[2] * dt]
     const d = 1 - p.owner
     const def = w.f[d]
-    const move: Move = { id: p.moveId, type: 'throw', heavy: false, alt: false, origin: 'opener', feinted: false, resolved: true, startedAt: p.born }
+    const move: Move = { id: p.moveId, type: 'throw', heavy: false, alt: false, origin: 'opener', feinted: false, offhand: false, resolved: true, startedAt: p.born }
     if (def.phase !== 'down' && segmentHitsBody(from, p.pos, def)) {
       const at = { who: p.owner, t: w.t, move }
       const thrower = w.f[p.owner]
       const off = aimOff(def, [thrower.x, PIVOT_Y, thrower.z])
       if (off <= rules.guardAngle) {
         if (guards(def, 'throw')) { catchWithGuard(w, d, at, ev); return false }
-        if (def.blocking) { spend(w, def, 8); ev.push({ k: 'blocked', ...at }); return false }
+        if (def.blocking) { pay(w, d, 8, ev); ev.push({ k: 'blocked', ...at }); return false }
       }
       const missed = off > rules.guardAngle && (def.blocking || guards(def, 'throw')) ? Math.round(off) : undefined
-      if (hurt(w, d, p.damage, at, ev, missed)) return false
+      if (hurt(w, d, damageTo(def.cls, p.damage, p.damageType), at, ev, missed)) return false
       if (def.phase !== 'release') stagger(w, d, rules.hitStun, 'hit', ev)
       return false
     }

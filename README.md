@@ -19,13 +19,17 @@ npm run build
 
 - **Learn**: each mechanic as a short exchange you can scrub through.
 - **Drill**: strings of 1 to 8 attacks in real time. Speeds up, then lengthens, as you pass.
-- **Decide**: the same strings, frozen at every choice, with your answer graded.
+- **Decide**: the same strings, frozen at every choice, with your answer graded. When their attack is over you choose your own, or wait. The analysis stays beside the fight, or pauses it if you turn that on (`T`).
 - **Spar**: full bouts against four kinds of opponent.
 - **Armory** lets you inspect every trainer weapon and compare attacks. Damage is the base value before class modifiers. Reach uses the community measurements for the standard swing, rounded to centimeters. Speed measures time to release (hold plus windup). Throws have no fixed melee reach.
+
+In Drill, Decide and Spar you pick the opponent's weapon and class (Vanguard, Footman or Knight).
 
 ## Where the numbers come from
 
 Attack timings, damage and reach are the game's own, via [Chiv2-Community/chivalry2-weapons](https://github.com/Chiv2-Community/chivalry2-weapons) (GPL-3.0, [license text](src/data/LICENSE)). `scripts/import-weapons.mjs` pins the commit; bump it after a patch and run `npm run import-weapons`.
+
+Class health, stamina, speed and damage bonuses are in `src/engine/classes.ts`, from the same dataset and the [Chivalry II wiki](https://chivalry.wiki.gg/wiki/Combat_(Chivalry_II)).
 
 Everything else is in `src/engine/rules.ts`, where each value is labelled game data, wiki, player, video or estimate. Settings > Calibration shows and edits them.
 
@@ -43,7 +47,7 @@ Not affiliated with Torn Banner Studios.
 
 ## Blender models
 
-The [subclass groups](https://chivalry2.com/2021/06/08/chivalry-2-launches-june-8-2021-buy-it-now/) determine the armor shown throughout a round. Knight uses the original helmet and cuirass. Footman and Vanguard use their own armor with the same articulated limbs. Class selection is cosmetic apart from the weapons in each trainer loadout.
+The [subclass groups](https://chivalry2.com/2021/06/08/chivalry-2-launches-june-8-2021-buy-it-now/) determine the armor shown throughout a round. Knight uses the original helmet and cuirass. Footman and Vanguard use their own armor with the same articulated limbs. The selected class also determines health, stamina, movement speed and damage modifiers.
 
 The trainer loads `assets/yard.glb`. To rebuild the kit from the repository root, run
 `blender --background --factory-startup --python scripts/forge.py` with Blender 5.3,

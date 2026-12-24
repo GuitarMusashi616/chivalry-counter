@@ -1,11 +1,14 @@
 import { describe, expect, it } from 'vitest'
 import { DT, cloneWorld, faceInput, impactEta, makeWorld, noInput, step, type Input, type SimEvent, type World } from '../src/engine/sim'
-import { MELEE_IDS, STRIKES, WEAPONS, timingOf, rangeOf, type Strike } from '../src/engine/weapons'
+import { LOADOUTS, MELEE_IDS, STRIKES, WEAPONS, timingOf, rangeOf, type Strike } from '../src/engine/weapons'
 import { finished, makeBrain, think, type Defence, type Intent } from '../src/engine/brain'
 import { LESSONS, record } from '../src/engine/lessons'
 import { DRILLS } from '../src/engine/drills'
+import { rules } from '../src/engine/rules'
+import { CLASS_IDS, CLASSES } from '../src/engine/classes'
+import { Session, type Live, type Options } from '../src/session'
 import { Tracker } from '../src/engine/tracker'
-import { plansFor, rank, runPlan, situationOf, type PlanId, type PlanState } from '../src/engine/coach'
+import { optionsFor, plansFor, rank, runPlan, situationOf, type PlanId, type PlanState } from '../src/engine/coach'
 
 type Script = (t: number, w: World) => Partial<Input>
 function play(w: World, a: Script, b: Script, ms: number) {
@@ -132,11 +135,11 @@ describe('where you look matters', () => {
 })
 
 describe('holding block', () => {
-  it('runs you out of stamina within about ten seconds', () => {
+  it('runs you out of stamina within about twelve seconds', () => {
     const w = duel(600)
     play(w, () => ({ block: true }), idle, 5000)
-    expect(w.f[0].stamina).toBeLessThan(55)
-    play(w, () => ({ block: true }), idle, 5500)
+    expect(w.f[0].stamina).toBeLessThan(60)
+    play(w, () => ({ block: true }), idle, 7000)
     expect(w.f[0].stamina).toBeLessThan(5)
   })
   it('gets you kicked if you sit behind it', () => {
@@ -189,11 +192,11 @@ describe('kick (rule confirmed by the player)', () => {
     const type = 'overhead' as const
     w.f[0].phase = 'holding'
     w.f[0].dur = 350
-    w.f[0].move = { id: 99, type, heavy: false, alt: false, origin, feinted: false, resolved: false, startedAt: 0 }
+    w.f[0].move = { id: 99, type, heavy: false, alt: false, origin, feinted: false, offhand: false, resolved: false, startedAt: 0 }
     w.f[0].guard = { kind: origin, type, until: 500, proven: origin === 'riposte' }
     w.f[1].phase = 'release'
     w.f[1].dur = 200
-    w.f[1].move = { id: 98, type: 'kick', heavy: false, alt: false, origin: 'opener', feinted: false, resolved: false, startedAt: 0 }
+    w.f[1].move = { id: 98, type: 'kick', heavy: false, alt: false, origin: 'opener', feinted: false, offhand: false, resolved: false, startedAt: 0 }
     const log = play(w, idle, idle, 1500)
     expect(has(log, 'hit', 1)).toBe(true)
     expect(has(log, 'stunned', 0)).toBe(false)
@@ -300,5 +303,241 @@ describe('coach', () => {
     for (let i = 0; i < 5; i++) rank(w, brainOf(), plansFor('incoming'))
     expect((performance.now() - t0) / 5).toBeLessThan(80)
     expect(w).toEqual(before)
+  })
+})
+
+describe('stamina, as measured from the footage', () => {
+  const run = (enemy: Strike, mine: Strike) => {
+    const w = duel()
+    const log = play(w, (t) => ({ block: t >= 500 && t < 570, presses: t === 560 ? [{ cmd: mine }] : [] }), at(0, enemy), 1500)
+    return { w, log, mine: log.flatMap((e) => (e.k === 'stamina' && e.who === 0 ? [e.amount] : [])) }
+  }
+  it('a counter costs, refunds, then pays when the swing connects', () => {
+    const r = run('slash', 'slash')
+    expect(r.mine).toEqual([-8, 8, 8])
+  })
+  it('a counter that catches nothing is not refunded', () => expect(run('slash', 'stab').mine).toEqual([-8]))
+  it('a good counter leaves you with more than you had', () => {
+    const w = duel()
+    w.f[0].stamina = 50
+    play(w, (t) => ({ block: t >= 500 && t < 570, presses: t === 560 ? [{ cmd: 'slash' }] : [] }), at(0, 'slash'), 1400)
+    expect(w.f[0].stamina).toBeGreaterThan(50)
+  })
+  it('a blocked hit costs what the weapon does', () => {
+    for (const id of MELEE_IDS) {
+      const w = makeWorld(['longsword'], [id], 170)
+      const log = play(w, () => ({ block: true }), at(0, 'overhead'), 1500)
+      const cost = log.find((e) => e.k === 'stamina' && e.who === 0)
+      expect(cost?.k === 'stamina' && cost.amount).toBeCloseTo(-WEAPONS[id].overhead!.light.staminaDamage)
+    }
+  })
+})
+
+describe('follow-ups', () => {
+  /** You land a stab, then both swing at the same moment. */
+  const race = (mine: string, theirs: string) => {
+    const w = makeWorld([mine], [theirs], 150)
+    let go = -1
+    const log = play(w, (t, w) => {
+      if (go < 0 && w.f[0].phase === 'recovery' && w.f[1].phase === 'idle') go = t
+      return { presses: t === 0 || t === go ? [{ cmd: 'stab' }] : [] }
+    }, (t) => ({ presses: t === go ? [{ cmd: 'stab' }] : [] }), 3000)
+    return log.filter((e) => e.k === 'hit')
+  }
+  it.each(MELEE_IDS)('%s beats an equal weapon that swings at the same time', (id) => {
+    const hits = race(id, id)
+    expect(hits.length).toBeGreaterThanOrEqual(2)
+    expect(hits.slice(0, 2).map((e) => e.who)).toEqual([0, 0])
+  })
+  it('is faster than a combo after a miss, and runs out', () => {
+    const lead = (gap: number, when: number) => {
+      const w = duel(gap)
+      const log = play(w, (t) => ({ presses: t === 0 || t === when ? [{ cmd: 'slash' }] : [] }), idle, when + 900)
+      const [, start] = log.filter((e) => e.k === 'start')
+      return log.filter((e) => e.k === 'windup')[1].t - start.t
+    }
+    expect(lead(185, 1100)).toBe(150)
+    expect(lead(320, 1100)).toBe(500)
+    expect(lead(185, 2600)).toBe(350)
+  })
+})
+
+describe('jabs and kicks against a swing', () => {
+  const versus = (cmd: 'jab' | 'kick', when: number, hold: boolean) =>
+    play(duel(140), at(when, cmd), (t) => ({ presses: t === 0 ? [{ cmd: 'overhead' }] : [], hold }), 1800)
+  it('a jab stops a light in its windup', () => expect(has(versus('jab', 50, false), 'interrupted', 1)).toBe(true))
+  it('a jab stops a light already released but not landed', () => {
+    const log = versus('jab', 230, false)
+    const jab = log.find((e) => e.k === 'hit' && e.who === 0)!
+    expect(jab.t).toBeGreaterThan(550)
+    expect(has(log, 'interrupted', 1)).toBe(true)
+    expect(has(log, 'hit', 1)).toBe(false)
+  })
+  it('a jab does not stop a heavy, unless calibrated to', () => {
+    const log = versus('jab', 200, true)
+    expect(has(log, 'hit', 0)).toBe(true)
+    expect(has(log, 'interrupted', 1)).toBe(false)
+    expect(has(log, 'hit', 1)).toBe(true)
+    rules.jabStopsHeavy = 1
+    expect(has(versus('jab', 200, true), 'interrupted', 1)).toBe(true)
+    rules.jabStopsHeavy = 0
+  })
+  it.each([false, true])('a kick never stops a swing (heavy: %s)', (hold) => {
+    const log = versus('kick', 0, hold)
+    expect(has(log, 'hit', 0)).toBe(true)
+    expect(has(log, 'interrupted', 1)).toBe(false)
+  })
+})
+
+describe('classes', () => {
+  it.each(CLASS_IDS)('%s has its own health and weaknesses', (cls) => {
+    const c = CLASSES[cls]
+    const hurt = (id: string) => {
+      const w = makeWorld([id], ['longsword'], 160, [{}, { cls }])
+      expect(w.f[1].hp).toBe(c.hp)
+      play(w, at(0, 'overhead'), idle, 1500)
+      return c.hp - w.f[1].hp
+    }
+    expect(hurt('longsword')).toBe(50)
+    expect(hurt('mace')).toBe(Math.round(40 * c.blunt))
+    expect(hurt('dane_axe')).toBe(Math.round(60 * c.chop))
+  })
+  it('walks at its own speed', () => {
+    const walked = (cls: 'vanguard' | 'knight') => {
+      const w = makeWorld(['longsword'], ['longsword'], 900, [{ cls }])
+      play(w, () => ({ forward: 1 }), idle, 1000)
+      return 450 - w.f[0].z
+    }
+    expect(walked('vanguard') / walked('knight')).toBeCloseTo(1.5)
+  })
+})
+
+describe('knives in the free hand', () => {
+  const kit = (id: string) => LOADOUTS.find((l) => l.id === id)!
+  const arm = (id: string, slot = 0) => {
+    const l = kit(id)
+    const w = makeWorld([...l.weapons], ['longsword'], 400, [{ cls: l.cls, offhand: l.offhand }])
+    w.f[0].slot = slot
+    return w
+  }
+  const spam: Script = (t) => ({ presses: t % 100 === 0 ? [{ cmd: 'knife' }] : [] })
+  const thrown = (w: World) => play(w, spam, idle, 20000).filter((e) => e.k === 'start' && e.who === 0).length
+  it('the ambusher has seven and keeps the sword', () => {
+    const w = arm('ambusher')
+    expect(thrown(w)).toBe(7)
+    expect(w.f[0].loadout[w.f[0].slot]).toBe('short_sword')
+  })
+  it('the officer has four, only with the mace out', () => {
+    expect(thrown(arm('officer', 0))).toBe(0)
+    expect(thrown(arm('officer', 1))).toBe(4)
+  })
+})
+
+describe('the opponent', () => {
+  it.each(MELEE_IDS)('%s walks close enough for every attack it plans', (id) => {
+    for (const type of STRIKES) for (const alt of [false, true]) {
+      const w = makeWorld(['longsword'], [id], 260)
+      const brain = makeBrain([{ type, alt, delay: 0 }], DRILLS[0].defence, 1)
+      for (let t = 0; t < 6000 && !finished(w, brain); t += DT) step(w, [noInput(), think(w, brain)])
+      expect(finished(w, brain), `${id} ${type} ${alt}`).toBe(true)
+    }
+  })
+})
+
+describe('session', () => {
+  const opts = (o: Partial<Options> = {}): Options => ({
+    mode: 'drill', drill: DRILLS[0], style: null as never, loadout: LOADOUTS[0], enemyWeapon: 'longsword', enemyClass: 'knight',
+    length: 3, speed: 1, adapt: false, hints: 'off', limit: 0, autoFace: true, pauseReview: false, ...o,
+  })
+  const live = (held: string[] = []): Live => ({
+    input: { forward: 0, strafe: 0, dyaw: 0, dpitch: 0, block: false, crouch: false }, holding: (t) => held.includes(t),
+  })
+  const run = (s: Session, ms: number, l = live()) => {
+    const log: SimEvent[] = []
+    for (let t = 0; t < ms; t += DT) log.push(...s.update(DT, l))
+    return log
+  }
+  it('never repeats a string when restarted', () => {
+    const seen = new Set<string>()
+    let last = ''
+    for (let i = 0; i < 40; i++) {
+      const s = new Session(opts())
+      const now = s.brain.intents.map((x) => x.type).join()
+      expect(now).not.toBe(last)
+      seen.add((last = now))
+    }
+    expect(seen.size).toBeGreaterThan(10)
+  })
+  describe.each(['overhead', 'stab'] as const)('left click during your %s', (cmd) => {
+    const swing = (downFor: number, when = 200) => {
+      const s = new Session(opts())
+      const log = [...run(s, DT)]
+      s.press({ cmd }, cmd)
+      log.push(...run(s, when))
+      s.press({ cmd: 'slash' }, 'slash')
+      log.push(...run(s, downFor, live(['slash'])), ...run(s, 500))
+      return log.filter((e) => e.who === 0)
+    }
+    const heavy = (log: SimEvent[]) => log.some((e) => e.k === 'windup' && e.move.heavy && e.move.type === cmd)
+    it('held makes it heavy', () => {
+      const log = swing(400)
+      expect(heavy(log)).toBe(true)
+      expect(has(log, 'feint', 0)).toBe(false)
+    })
+    it('clicked feints into a light slash', () => {
+      const log = swing(90)
+      expect(log.some((e) => e.k === 'start' && e.move.feinted && e.move.type === 'slash')).toBe(true)
+      expect(log.some((e) => e.k === 'windup' && e.move.type === 'slash' && e.move.heavy)).toBe(false)
+    })
+    it('held late in the windup still makes it heavy', () => expect(heavy(swing(400, 480))).toBe(true))
+  })
+  /** Answers every freeze with `pick`, and logs what was asked. */
+  const decide = (s: Session, pick: (s: Session) => PlanId, ms = 30000) => {
+    const asked: string[] = []
+    for (let t = 0; t < ms && s.state !== 'review'; t += DT) {
+      s.update(DT, live())
+      if (s.state === 'frozen') { asked.push(s.situation); s.choose(pick(s)) }
+      if (s.state === 'feedback') s.proceed()
+    }
+    return asked
+  }
+  it('Decide gives you a turn after their attacks, with the option to wait', () => {
+    for (let i = 0; i < 12; i++) {
+      const s = new Session(opts({ mode: 'decide' }))
+      let offered = 0
+      const asked = decide(s, (s) => {
+        if (s.situation === 'incoming') return `counter:${s.world.f[1].move!.type as Strike}`
+        if (s.choices.some((c) => c.id === 'wait')) { offered++; return 'wait' }
+        return s.choices[0].id
+      })
+      expect(s.state).toBe('review')
+      expect(offered).toBeGreaterThanOrEqual(2)
+      expect(asked.length).toBeLessThan(16)
+    }
+  })
+  it('Decide always ends, even if you never stop attacking', () => {
+    for (let i = 0; i < 12; i++) {
+      const s = new Session(opts({ mode: 'decide' }))
+      decide(s, (s) => (s.situation === 'incoming' ? `counter:${s.world.f[1].move!.type as Strike}` : s.choices.find((c) => c.id.startsWith('attack'))?.id ?? s.choices[0].id), 60000)
+      expect(s.state).toBe('review')
+    }
+  })
+  it('the analysis pauses only when asked to', () => {
+    for (const pauseReview of [false, true]) {
+      const s = new Session(opts({ mode: 'decide', pauseReview }))
+      for (let t = 0; t < 8000 && s.state === 'fighting'; t += DT) s.update(DT, live())
+      s.choose('block')
+      expect(s.lastDecision?.chosen?.id).toBe('block')
+      expect(s.state).toBe(pauseReview ? 'feedback' : 'fighting')
+      run(s, 100)
+      if (pauseReview) { expect(s.state).toBe('feedback'); s.proceed(); s.update(DT, live()) }
+      expect(s.state).toBe('fighting')
+    }
+  })
+  it('offers a knife only with a free hand', () => {
+    const w = makeWorld(['longsword', 'mace'], ['longsword'], 300, [{ offhand: { id: 'throwing_knife', count: 4 } }])
+    expect(optionsFor(w).some((p) => p.id === 'knife')).toBe(false)
+    w.f[0].slot = 1
+    expect(optionsFor(w).some((p) => p.id === 'knife')).toBe(true)
   })
 })

@@ -79,7 +79,7 @@ export function mountArmory(root: HTMLElement, environment: THREE.Texture | null
     function inspect() {
       const { w, values, throwOnly } = entries.find(e => e.w.id === selected)!
       const isThrow = throwing || throwOnly
-      const classes = [...new Set(LOADOUTS.filter(l => l.weapons.includes(w.id)).map(l => l.subclass))]
+      const classes = [...new Set(LOADOUTS.filter(l => l.weapons.includes(w.id) || l.offhand?.id === w.id).map(l => l.subclass))]
       panel.innerHTML = `
         <small>${w.twoHanded ? 'Two-handed' : 'One-handed'} · ${w.damageType}</small>
         <h2>${w.name}</h2><img src="${images.get(w.id)}" alt="">

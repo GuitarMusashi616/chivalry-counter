@@ -1,6 +1,6 @@
 // Each lesson plays a scripted exchange through the real simulation, so the
 // timeline you scrub is produced by the same rules you practise against.
-import { cloneWorld, faceInput, makeWorld, noInput, step, DT, type Press, type SimEvent, type World } from './sim'
+import { cloneWorld, faceInput, makeWorld, noInput, step, DT, type Kit, type Press, type SimEvent, type World } from './sim'
 
 export interface Cue {
   t: number
@@ -24,6 +24,7 @@ export interface Lesson {
   length: number
   gap?: number
   weapons?: [string[], string[]]
+  kits?: [Kit?, Kit?]
   /** Events the demo must produce; checked by the tests. */
   expect: [SimEvent['k'], 0 | 1][]
 }
@@ -42,9 +43,10 @@ export const LESSONS: Lesson[] = [
     cues: [{ t: 200, who: THEM, press: 'slash' }], length: 2400, expect: [['hit', 1]],
   },
   {
-    id: 'heavy', title: 'Lights and heavies', keys: 'Hold the attack button',
+    id: 'heavy', title: 'Lights and heavies', keys: 'Hold left click, whichever attack you started',
     body: [
-      'Keep the button held through the hold phase and the attack becomes a heavy: about a quarter of a second slower, with more damage.',
+      'Keep the button held and the attack becomes a heavy: about a quarter of a second slower, with more damage.',
+      'For an overhead or a stab, start it with the wheel and then hold left click. A quick click instead of a hold feints into a slash.',
       'The opening looks identical, which is the point. If you answer a heavy on light timing, your counter protection runs out before the hit arrives.',
     ],
     cues: [{ t: 200, who: THEM, press: 'overhead' }, { t: 200, who: THEM, hold: true }], length: 2600, expect: [['hit', 1]],
@@ -52,7 +54,7 @@ export const LESSONS: Lesson[] = [
   {
     id: 'block', title: 'Block', keys: 'Right mouse, held',
     body: [
-      'Holding block stops any slash, overhead or stab from the front, whatever its type. It costs stamina each time, and a little while held.',
+      'Holding block stops any slash, overhead or stab from the front, whatever its type. It drains stamina while held, and each hit you block takes a bite as big as the weapon is heavy.',
       'Its weaknesses are kicks, attacks from the side, and running out of stamina.',
     ],
     cues: [{ t: 200, who: THEM, press: 'slash' }, { t: 600, who: YOU, block: true }, { t: 1400, who: YOU, block: false }],
@@ -77,7 +79,8 @@ export const LESSONS: Lesson[] = [
     body: [
       'From block, throw the same type that is coming at you: slash for slash, overhead for overhead, stab for stab. Alternate side and heavy do not matter.',
       'Your protection lasts about 0.5 s from the press, so too early fails, and so does the wrong type. Press once their swing is clearly on its way.',
-      'A counter costs no block stamina and cannot be stunned by a kick. If you keep losing your weapon to exhaustion, you are not countering enough.',
+      'Starting a counter costs 8 stamina. Catch the attack and you get it straight back, plus 8 more when your own swing connects, even if they block it. Miss the counter and the 8 is gone.',
+      'A block never pays you back, so if you keep running out of stamina, counter more. A kick cannot stun you during a counter.',
     ],
     cues: [
       { t: 200, who: THEM, press: 'slash' }, { t: 500, who: YOU, block: true },
@@ -93,7 +96,7 @@ export const LESSONS: Lesson[] = [
     ],
     cues: [
       { t: 200, who: THEM, press: 'slash' }, { t: 200, who: THEM, hold: true }, { t: 250, who: YOU, block: true },
-      { t: 450, who: YOU, press: 'slash' }, { t: 470, who: YOU, block: false },
+      { t: 580, who: YOU, press: 'slash' }, { t: 600, who: YOU, block: false },
     ],
     length: 2400, expect: [['hit', 1]],
   },
@@ -149,11 +152,11 @@ export const LESSONS: Lesson[] = [
   {
     id: 'jab', title: 'Jab', keys: 'R',
     body: [
-      'A jab has no hold phase: 300 ms and it is out. If it lands while they are still in hold or windup, it stops the attack.',
+      'A jab has no hold phase: 300 ms and it is out. If it lands before their swing does, it stops the attack. The exception is a swing that has already become a heavy.',
       'It is short-ranged and does 10 damage. Use it after a miss, or right after you are hit, when they are about to chain another swing.',
       'A blocked jab hands them the turn, so do not make it a habit after every hit.',
     ],
-    cues: [{ t: 200, who: THEM, press: 'overhead' }, { t: 250, who: THEM, hold: true }, { t: 420, who: YOU, press: 'jab' }],
+    cues: [{ t: 200, who: THEM, press: 'overhead' }, { t: 420, who: YOU, press: 'jab' }],
     length: 2000, gap: 150, expect: [['interrupted', 1]],
   },
   {
@@ -190,9 +193,19 @@ export const LESSONS: Lesson[] = [
     length: 2800, expect: [['cancel', 0], ['feint', 0], ['hit', 0]],
   },
   {
+    id: 'initiative', title: 'Follow-ups and initiative', keys: 'Attack again while the ring around the crosshair is up',
+    body: [
+      'Landing a hit gives you the initiative: a ring around the crosshair counts it down. Attack before it runs out and the swing skips its hold phase.',
+      'If they swing back at the same moment, yours lands first and stops theirs. Only a much faster weapon gets through. Swinging anyway is called gambling.',
+      'You lose it by waiting, by dodging, by being blocked, or by taking a jab. When they have it, block, counter or jab instead of swinging.',
+    ],
+    cues: [{ t: 200, who: YOU, press: 'slash' }, { t: 1450, who: YOU, press: 'overhead' }, { t: 1450, who: THEM, press: 'slash' }],
+    length: 3000, expect: [['hit', 0], ['interrupted', 1], ['hit', 0]],
+  },
+  {
     id: 'combo', title: 'Combos', keys: 'Attack again as a swing ends',
     body: [
-      'If your attack was not blocked, whether it hit or missed, press again and the next one replaces your recovery.',
+      'If your attack was not blocked, whether it hit or missed, press again and the next one replaces your recovery. After a hit it comes out faster still.',
       'This is what makes strings hard to face. A blocked or countered attack cannot be chained, so stopping the first swing stops the string.',
     ],
     cues: [{ t: 200, who: THEM, press: 'slash' }, { t: 1300, who: THEM, press: 'stab' }],
@@ -220,20 +233,20 @@ export const LESSONS: Lesson[] = [
     length: 3400, expect: [['hit', 0], ['hit', 0]],
   },
   {
-    id: 'throw', title: 'Throwing knives', keys: '3 to draw, then attack',
+    id: 'throw', title: 'Throwing knives', keys: 'Middle click, with a one-handed weapon out',
     body: [
-      'A throw takes about 800 ms to leave your hand and costs stamina. Lead a moving target and aim slightly high at range.',
-      'Knives can be blocked, and any attack type counters one. Throw at someone who is mid-swing or recovering.',
+      'Knives sit in your free hand whenever your weapon is one-handed, so you never put the weapon away. The ambusher carries 7. The officer carries 4, and has to switch to the mace first.',
+      'Knives can be blocked, and any attack type counters one. Throw at someone who is mid-swing or recovering, and aim slightly high at range.',
     ],
-    cues: [{ t: 200, who: YOU, press: 'throw' }, { t: 1700, who: YOU, press: 'throw' }, { t: 2300, who: THEM, block: true }],
-    length: 3400, gap: 600, weapons: [['throwing_knife'], ['longsword']], expect: [['hit', 0], ['blocked', 0]],
+    cues: [{ t: 200, who: YOU, press: 'knife' }, { t: 1700, who: YOU, press: 'knife' }, { t: 1800, who: THEM, block: true }],
+    length: 3000, gap: 600, weapons: [['short_sword'], ['longsword']], kits: [{ offhand: { id: 'throwing_knife', count: 7 } }], expect: [['hit', 0], ['blocked', 0]],
   },
 ]
 
 /** Runs a lesson and records every tick. */
 export function record(l: Lesson): Frame[] {
   const [a, b] = l.weapons ?? [['longsword'], ['longsword']]
-  let w = makeWorld(a, b, l.gap ?? 185)
+  let w = makeWorld(a, b, l.gap ?? 185, l.kits)
   const held = [noInput(), noInput()]
   const look = [0, 0], up = [0, 0]
   const RAD = Math.PI / 180
