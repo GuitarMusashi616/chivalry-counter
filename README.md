@@ -39,3 +39,12 @@ The on-screen layout in `src/readout.ts` follows the game's: shield and move nam
 The code avoids the word "parry", which players use for several different things. A fighter is blocking, riposting or countering, and only blocking can be kick-stunned.
 
 Not affiliated with Torn Banner Studios.
+
+## Blender models
+
+The trainer loads `assets/yard.glb`. To rebuild the kit from the repository root, run
+`blender --background --factory-startup --python scripts/forge.py` with Blender 5.3,
+then move the resulting `yard.glb` into `assets/`. Use a fresh background process
+because the generator clears its scene. The export contains separate named parts
+at a shared origin for assembly by the trainer. Regenerate after changing weapon
+reach in the data file.

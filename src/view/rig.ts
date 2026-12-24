@@ -1,4 +1,4 @@
-// A knight built from primitives and posed straight from simulation state.
+// A knight assembled from Blender meshes and posed straight from simulation state.
 // During the release phase the weapon is placed by swingAt(), the same function
 // the hit test uses, so the drawn blade and the hitbox cannot drift apart.
 import * as THREE from 'three'
@@ -6,23 +6,15 @@ import { swingAt, PIVOT_Y, type V3 } from '../engine/geometry'
 import { CONTACT, rangeOf, type MoveType, type Weapon } from '../engine/weapons'
 import { weaponOf, type Fighter } from '../engine/sim'
 
-export interface Colours { cloth: number; trim: number }
+import { model } from './models'
 const RAD = Math.PI / 180
 const Y = new THREE.Vector3(0, 1, 0)
 const v = (a: V3) => new THREE.Vector3(a[0], a[1], -a[2]) // (right, up, forward) to three axes
 const ease = (x: number) => 1 - (1 - x) ** 3
 const smooth = (x: number) => x * x * (3 - 2 * x)
 
-const mat = (color: number, metalness = 0, roughness = 0.85) =>
-  new THREE.MeshStandardMaterial({ color, metalness, roughness, flatShading: metalness > 0.3 })
-
-function bone(r1: number, r2: number, m: THREE.Material) {
-  const mesh = new THREE.Mesh(new THREE.CylinderGeometry(r2, r1, 1, 10), m)
-  mesh.castShadow = true
-  return mesh
-}
 const tmp = new THREE.Vector3()
-function between(mesh: THREE.Mesh, a: THREE.Vector3, b: THREE.Vector3) {
+function between(mesh: THREE.Object3D, a: THREE.Vector3, b: THREE.Vector3) {
   tmp.subVectors(b, a)
   const len = Math.max(0.01, tmp.length())
   mesh.position.copy(a).addScaledVector(tmp, 0.5)
@@ -40,56 +32,6 @@ function bend(a: THREE.Vector3, b: THREE.Vector3, upper: number, lower: number, 
   return a.clone().addScaledVector(d, along).addScaledVector(p, out)
 }
 
-/** Weapon mesh pointing up +Y from the grip, cutting edge toward +X. */
-function buildWeapon(w: Weapon): { mesh: THREE.Group; length: number } {
-  const g = new THREE.Group()
-  const steel = mat(0xc9d0d4, 0.85, 0.32), wood = mat(0x5d4027), dark = mat(0x2a2522), brass = mat(0xb08a3e, 0.7, 0.4)
-  const reach = w.slash ? rangeOf(w, 'slash') : 60
-  const length = w.slash ? reach - 48 : 26
-  const box = (sx: number, sy: number, sz: number, m: THREE.Material, y: number, x = 0) => {
-    const b = new THREE.Mesh(new THREE.BoxGeometry(sx, sy, sz), m)
-    b.position.set(x, y, 0)
-    b.castShadow = true
-    g.add(b)
-    return b
-  }
-  const plate = (pts: [number, number][], depth: number, y: number) => {
-    const s = new THREE.Shape(pts.map(([x, yy]) => new THREE.Vector2(x, yy)))
-    const m = new THREE.Mesh(new THREE.ExtrudeGeometry(s, { depth, bevelEnabled: false }), steel)
-    m.position.set(0, y, -depth / 2)
-    m.castShadow = true
-    g.add(m)
-  }
-  const id = w.id
-  if (id.includes('axe')) {
-    box(3.4, length + 28, 3.4, wood, length / 2 - 14)
-    const big = id === 'executioners_axe' ? 1.25 : 1
-    plate([[0, -7], [9 * big, -9], [21 * big, -19 * big], [24 * big, 0], [20 * big, 17 * big], [9 * big, 8], [0, 7]], 2.4, length - 13)
-  } else if (id.includes('mace')) {
-    box(3.4, length + 14, 3.4, wood, length / 2 - 12)
-    const head = new THREE.Mesh(new THREE.IcosahedronGeometry(id === 'heavy_mace' ? 11 : 8, 0), steel)
-    head.position.y = length - 8
-    head.castShadow = true
-    g.add(head)
-    for (let i = 0; i < 6; i++) {
-      const f = box(3, 13, id === 'heavy_mace' ? 26 : 20, steel, length - 8)
-      f.rotation.y = (i * Math.PI) / 6
-      f.scale.x = 0.5
-    }
-  } else {
-    const tail = w.twoHanded ? 26 : 10
-    const wide = id === 'messer' ? 7.5 : id === 'throwing_knife' ? 3 : 4.8
-    const tip = length
-    plate(id === 'messer'
-      ? [[-2, 6], [wide - 2, 6], [wide + 1, tip * 0.7], [wide - 2, tip * 0.9], [-1, tip], [-3, tip * 0.6]]
-      : [[-wide / 2, 5], [wide / 2, 5], [wide / 2.6, tip - 9], [0, tip], [-wide / 2.6, tip - 9]], 1.3, 0)
-    if (id !== 'throwing_knife') box(id === 'short_sword' ? 16 : 24, 2.6, 3, brass, 5)
-    box(2.8, tail, 2.8, dark, 4 - tail / 2)
-    if (id !== 'throwing_knife') box(5, 5, 5, brass, 3 - tail)
-  }
-  return { mesh: g, length }
-}
-
 interface Pose { grip: THREE.Vector3; dir: THREE.Vector3; edge: 'side' | 'fwd' }
 const dirOf = (a: number, e: number): V3 => [Math.sin(a) * Math.cos(e), Math.sin(e), Math.cos(a) * Math.cos(e)]
 
@@ -97,12 +39,13 @@ export class Rig {
   root = new THREE.Group()
   private upper = new THREE.Group()
   private body = new THREE.Group()
-  private weapon!: { mesh: THREE.Group; length: number }
+  private torso = new THREE.Group()
+  private weapon!: { mesh: THREE.Object3D; length: number }
   private weaponId = ''
-  private arms: THREE.Mesh[][] = []
-  private legs: THREE.Mesh[][] = []
-  private hands: THREE.Mesh[] = []
-  private boots: THREE.Mesh[] = []
+  private arms: THREE.Object3D[][] = []
+  private legs: THREE.Object3D[][] = []
+  private hands: THREE.Object3D[] = []
+  private boots: THREE.Object3D[] = []
   private head = new THREE.Group()
   private trail: THREE.Mesh
   private trailMat: THREE.MeshBasicMaterial
@@ -114,46 +57,25 @@ export class Rig {
   private lastZ = 0
   private lean = 0
 
-  constructor(c: Colours, private firstPerson = false) {
-    const cloth = mat(c.cloth), trim = mat(c.trim), mail = mat(0x6d7478, 0.6, 0.5), steel = mat(0xaab2b6, 0.8, 0.38), leather = mat(0x3a2c22)
+  constructor(color: number, private firstPerson = false) {
     this.root.add(this.body, this.upper)
     this.upper.position.y = PIVOT_Y
-
-    const add = (geo: THREE.BufferGeometry, m: THREE.Material, x: number, y: number, z: number, to: THREE.Object3D = this.body) => {
-      const mesh = new THREE.Mesh(geo, m)
-      mesh.position.set(x, y, z)
-      mesh.castShadow = true
-      mesh.receiveShadow = true
-      to.add(mesh)
-      return mesh
-    }
-    const torso = add(new THREE.CylinderGeometry(23, 18, 50, 12), cloth, 0, 122, 0)
-    torso.scale.z = 0.68
-    const stripe = add(new THREE.CylinderGeometry(23.4, 18.4, 50.2, 12, 1, true, Math.PI * 0.86, Math.PI * 0.28), trim, 0, 122, 0)
-    stripe.scale.z = 0.69
-    add(new THREE.CylinderGeometry(19, 19, 6, 12), leather, 0, 96, 0).scale.z = 0.75
-    const skirt = add(new THREE.CylinderGeometry(18, 25, 32, 12, 1, true), cloth, 0, 79, 0)
-    skirt.scale.z = 0.75
-    ;(skirt.material as THREE.MeshStandardMaterial).side = THREE.DoubleSide
-    add(new THREE.CylinderGeometry(9, 14, 10, 10), mail, 0, 149, 0)
-    for (const s of [-1, 1]) add(new THREE.SphereGeometry(10.5, 10, 8), steel, s * 23, 141, 0)
-
-    add(new THREE.CylinderGeometry(11.5, 12.5, 25, 12), steel, 0, 12, 0, this.head)
-    add(new THREE.CylinderGeometry(8, 11.5, 4, 12), steel, 0, 26, 0, this.head)
-    add(new THREE.BoxGeometry(19, 2.2, 3), mat(0x0b0c0d), 0, 15, -11, this.head)
-    add(new THREE.BoxGeometry(2.4, 23, 2), trim, 0, 11, -12.2, this.head)
-    this.head.position.y = 154
-    this.body.add(this.head)
-
+    this.head.add(model('helm'))
+    const plate = model('cuirass', color)
+    plate.position.y = -100
+    this.head.position.y = 54
+    this.torso.add(plate, this.head)
+    this.body.add(this.torso)
     for (let i = 0; i < 2; i++) {
-      const arm = [bone(7, 6, mail), bone(6, 4.8, firstPerson ? steel : mail)]
-      const leg = [bone(10, 8, mail), bone(8, 6, steel)]
+      const arm = [model('sleeve', color), model('bracer')]
+      const leg = [model('thigh'), model('greave')]
+      const hand = model('fist'), boot = model('boot')
       this.arms.push(arm)
       this.legs.push(leg)
-      this.upper.add(...arm)
-      this.body.add(...leg)
-      this.hands.push(add(new THREE.SphereGeometry(5.6, 8, 6), leather, 0, 0, 0, this.upper))
-      this.boots.push(add(new THREE.BoxGeometry(10, 9, 25), leather, 0, 5, 0))
+      this.hands.push(hand)
+      this.boots.push(boot)
+      this.upper.add(...arm, hand)
+      this.body.add(...leg, boot)
     }
 
     this.trailMat = new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.5, side: THREE.DoubleSide, depthWrite: false, vertexColors: true, blending: THREE.AdditiveBlending })
@@ -193,7 +115,7 @@ export class Rig {
     const wpn = weaponOf(f)
     if (this.weaponId !== wpn.id) {
       if (this.weapon) this.upper.remove(this.weapon.mesh)
-      this.weapon = buildWeapon(wpn)
+      this.weapon = { mesh: model(wpn.id), length: wpn.slash ? rangeOf(wpn, 'slash') - 48 : 26 }
       this.weaponId = wpn.id
       this.upper.add(this.weapon.mesh)
     }
@@ -221,7 +143,8 @@ export class Rig {
 
     const lean = f.phase === 'stunned' ? 0.3 : f.phase === 'blocked' ? 0.12 : attackLean(f)
     this.lean = dt === Infinity ? lean : this.lean + (lean - this.lean) * (1 - Math.exp(-dt * 12))
-    this.body.rotation.x = this.firstPerson ? 0 : this.lean
+    this.torso.position.y = 100 - drop
+    this.torso.rotation.x = -this.lean
     this.capsules.visible = hitboxes
     this.capsules.position.y = -drop
     this.hitLine.visible = hitboxes && live && !!f.move && f.move.type !== 'throw'
@@ -306,6 +229,7 @@ export class Rig {
       between(this.arms[i][0], shoulder, elbow)
       between(this.arms[i][1], elbow, hand)
       this.hands[i].position.copy(hand)
+      this.hands[i].quaternion.copy(mesh.quaternion)
       if (this.firstPerson) this.arms[i][0].visible = false
       else this.arms[i][0].visible = true
     })
