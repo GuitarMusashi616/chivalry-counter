@@ -29,6 +29,8 @@ export class Controls {
   active = false
   onAction: (a: Action) => void = () => {}
   onKey: (code: string) => boolean = () => false
+  /** Any click while playing: a chance to recapture a mouse the browser let go. */
+  onClick: () => void = () => {}
   private capture: ((code: string) => void) | null = null
   private lastWheel = 0
 
@@ -53,6 +55,7 @@ export class Controls {
       if (this.take(e, `Mouse${e.button}`) || !this.active) return
       if ((e.target as HTMLElement).closest?.('button, input, select, a')) return
       e.preventDefault()
+      this.onClick()
       this.down(`Mouse${e.button}`)
     })
     addEventListener('mouseup', (e) => {
@@ -69,7 +72,7 @@ export class Controls {
       this.lastWheel = e.timeStamp
     }, { passive: false })
     addEventListener('mousemove', (e) => {
-      if (!this.active || !document.pointerLockElement) return
+      if (!this.active) return
       this.dx += e.movementX
       this.dy += e.movementY
     })

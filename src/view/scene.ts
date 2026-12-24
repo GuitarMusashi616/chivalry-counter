@@ -148,6 +148,22 @@ export class Scene {
     this.sparks.push({ p, vel, life: 1 })
   }
 
+  /**
+   * Where to draw a label above the opponent, in pixels. When they are out of
+   * view, `side` says which way to turn and the label sits at that edge.
+   */
+  labelPoint(w: World): { x: number; y: number; side: -1 | 0 | 1 } {
+    const [a, b] = w.f
+    const up = b.phase === 'down' ? 60 : b.crouch ? 165 : 212
+    const p = new THREE.Vector3(b.x, up, b.z)
+    const behind = p.clone().applyMatrix4(this.camera.matrixWorldInverse).z > 0
+    p.project(this.camera)
+    const rel = Math.atan2(-(b.x - a.x), -(b.z - a.z)) - a.yaw
+    const left = Math.sin(rel) > 0
+    if (behind || Math.abs(p.x) > 1) return { x: left ? 0 : innerWidth, y: innerHeight * 0.42, side: left ? -1 : 1 }
+    return { x: ((p.x + 1) / 2) * innerWidth, y: ((1 - p.y) / 2) * innerHeight, side: 0 }
+  }
+
   /** `dt` is simulated seconds; Infinity snaps poses for scrubbing. */
   render(w: World, dt: number, real: number, mode: CameraMode, hitboxes = false) {
     this.you.apply(w.f[0], dt, hitboxes && mode !== 'first')

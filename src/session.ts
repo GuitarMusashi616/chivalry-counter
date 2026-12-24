@@ -31,6 +31,8 @@ export class Recorder {
   }
 }
 
+export const KILL_POINTS = 100
+
 export type Mode = 'drill' | 'decide' | 'spar'
 export interface Options {
   mode: Mode
@@ -86,6 +88,7 @@ export class Session {
   /** Set when speed or length just changed, for the review screen. */
   progress = ''
   score = { you: 0, them: 0 }
+  points = 0
   settled: Exchange[] = []
   private intents: Intent[] = []
   private rng = { rng: (Math.random() * 2 ** 31) | 0 }
@@ -98,6 +101,8 @@ export class Session {
   private lastKey = ''
   private frozenFor = 0
   private ranked: Ranked[] = []
+  /** A held block may lapse this long after a choice, while you get back on the button. */
+  private graceUntil = 0
   private plan: { id: PlanId; st: PlanState } | null = null
 
   constructor(public o: Options) {
@@ -122,7 +127,7 @@ export class Session {
       ? ['throwing_knife', ...o.loadout.filter((x) => x !== 'throwing_knife')] : o.loadout
     const gap = o.mode === 'spar' ? null : o.drill.gap ?? null
     this.world = makeWorld([...mine], [knives ? 'throwing_knife' : foe], gap ?? 260)
-    if (o.mode !== 'spar') this.world.f.forEach((f) => { f.hp = 100000; f.ammo = 99 })
+    if (o.mode !== 'spar') this.world.f.forEach((f) => (f.ammo = 99))
     this.brain = makeBrain([...this.intents], o.mode === 'spar' ? o.style.defence : o.drill.defence, this.seed, gap)
     this.tracker = new Tracker()
     this.rec = new Recorder()
@@ -147,6 +152,12 @@ export class Session {
 
   /** Advance by real milliseconds. Returns what happened, for sound and effects. */
   update(realMs: number, live: Live): SimEvent[] {
+    // Time can be stopped while you still look around.
+    if (this.state !== 'fighting' && !this.o.autoFace) {
+      const me = this.world.f[0]
+      me.yaw += live.input.dyaw
+      me.pitch = Math.max(-1.2, Math.min(1.2, me.pitch + live.input.dpitch))
+    }
     if (this.state === 'frozen') {
       this.frozenFor += realMs
       if (this.o.limit && this.frozenFor > this.o.limit * 1000) this.choose(null)
@@ -177,6 +188,16 @@ export class Session {
     let inp: Input
     if (this.auto) {
       inp = this.plan ? runPlan(w, this.plan.id, this.plan.st, 0, false) : { ...noInput(), dyaw: faceInput(me, w.f[1]) }
+      // The choice is made for you in time, but aim and holding block stay yours.
+      if (!this.o.autoFace) {
+        inp.dyaw = live.input.dyaw / ticks
+        inp.dpitch = live.input.dpitch / ticks
+      }
+      if ((live.input.forward || live.input.strafe) && !inp.presses.length) {
+        inp.forward = live.input.forward
+        inp.strafe = live.input.strafe
+      }
+      if (this.plan?.id === 'block') inp.block = live.input.block || w.t < this.graceUntil
     } else {
       const held = me.move && isStrike(me.move.type) ? live.holding(me.move.type) : live.holding(this.lastPress)
       inp = { ...live.input, dyaw: live.input.dyaw / ticks, dpitch: live.input.dpitch / ticks, hold: held, presses: this.presses }
@@ -187,6 +208,7 @@ export class Session {
     this.rec.push(w, events)
     const settled = this.tracker.feed(events)
     if (settled.length) this.settled = settled
+    for (const e of events) if (e.k === 'kill' && e.who === 0) this.points += KILL_POINTS
     if (this.o.mode === 'spar') this.sparUpkeep()
 
     const key = decisionKey(w, this.drill.id === 'feintkick' && this.auto)
@@ -197,9 +219,12 @@ export class Session {
     } else if (!key && this.hint && !isLive(w.f[1]) && w.t > me.riposteUntil && !attacking(me)) this.hint = null
 
     if (this.o.mode !== 'spar' && this.drill.done?.(this.tracker.s, this.length)) this.brain.next = this.brain.intents.length
-    if (this.o.mode !== 'spar' && finished(w, this.brain)) {
+    if (this.o.mode !== 'spar' && me.phase === 'down') {
+      // Running out of health ends the round, once the fall has played.
+      if (me.t >= 1100) this.finish()
+    } else if (this.o.mode !== 'spar' && finished(w, this.brain)) {
       this.quiet += DT
-      const busy = attacking(me) || w.projectiles.length > 0 || w.f[1].phase === 'stunned'
+      const busy = attacking(me) || w.projectiles.length > 0 || w.f[1].phase === 'stunned' || w.f[1].phase === 'down'
       if (this.quiet > (busy ? 2600 : 900)) this.finish()
     } else this.quiet = 0
     return events
@@ -209,8 +234,10 @@ export class Session {
     const { world: w, brain: b } = this
     if (b.next > b.intents.length - 4) b.intents.push(this.o.style.next(b))
     if (this.rec.marks.length > 400) this.rec = new Recorder()
-    if (w.f[0].hp > 0 && w.f[1].hp > 0) return
-    this.passed = w.f[1].hp <= 0
+    // Let the fall play before calling it.
+    const fallen = w.f.findIndex((f) => f.phase === 'down' && f.t >= 1100)
+    if (fallen < 0) return
+    this.passed = fallen === 1
     if (this.passed) this.score.you++
     else this.score.them++
     this.state = 'review'
@@ -232,7 +259,8 @@ export class Session {
     this.state = 'review'
     this.hint = null
     const s = this.tracker.s
-    this.passed = this.auto ? this.decisions.every((d) => d.grade !== 'poor') : this.drill.passed(s)
+    this.passed = this.auto ? this.decisions.every((d) => d.grade !== 'poor') && s.exchanges.every((x) => x.result !== 'hit' && x.result !== 'kicked') : this.drill.passed(s)
+    if (this.world.f[0].phase === 'down') this.passed = false
     this.wait = this.passed ? 1900 : 1e9
     if (this.passed) {
       this.passes++
@@ -294,6 +322,7 @@ export class Session {
     this.decisions.push({ situation: this.situation, chosen: mine?.plan ?? null, grade, ranked, ms: this.frozenFor })
     this.plan = id ? { id, st: { acted: false, at: 0 } } : null
     if (id) this.rec.marks.push({ t: this.world.t, who: 0, label: mine!.plan.label, kind: 'press' })
+    this.graceUntil = this.world.t + 400
     this.state = 'feedback'
     this.wait = grade === 'best' ? 650 : 1e9
   }

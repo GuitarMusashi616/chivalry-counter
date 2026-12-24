@@ -28,7 +28,7 @@ const strike = (r: Rng, delay: number, extra: Partial<Intent> = {}): Intent => (
 })
 /** First attack waits so you can settle; the rest vary between chained and paused. */
 const beat = (r: Rng, i: number) => (i === 0 ? 700 : pick(r, [0, 0, 150, 450]))
-const passive: Defence = { block: 0, counter: 0, reaction: 250 }
+const passive: Defence = { block: 0, counter: 0, reaction: 250, kickHeld: 0.6 }
 
 const unhurt = (s: Summary) => s.exchanges.length > 0 && s.exchanges.every((x) => x.result !== 'hit' && x.result !== 'kicked')
 const count = (s: Summary, ...rs: string[]) => s.exchanges.filter((x) => x.result && rs.includes(x.result)).length
@@ -36,7 +36,7 @@ const count = (s: Summary, ...rs: string[]) => s.exchanges.filter((x) => x.resul
 export const DRILLS: Drill[] = [
   {
     id: 'counter', name: 'Read and counter',
-    blurb: 'Slashes, overheads and stabs in random order. Hold block, read the type, answer with the same one.',
+    blurb: 'Slashes, overheads and stabs in random order. Raise block as they swing, read the type, answer with the same one. Sit behind it and they will kick.',
     goal: 'Counter at least half the string and take no hits',
     build: (r, n) => times(n, (i) => strike(r, beat(r, i))),
     defence: passive,
@@ -47,7 +47,7 @@ export const DRILLS: Drill[] = [
     blurb: 'They block your riposte and riposte straight back. Keep trading until the string runs out.',
     goal: 'Riposte at least twice (once on short strings) and take no hits',
     build: (r, n) => times(n, (i) => strike(r, i === 0 ? 700 : 100)),
-    defence: { block: 1, counter: 0, reaction: 200 },
+    defence: { block: 1, counter: 0, reaction: 200, kickHeld: 0.6 },
     passed: (s) => unhurt(s) && s.ripostes >= Math.min(2, s.exchanges.length),
   },
   {
@@ -116,7 +116,7 @@ export const DRILLS: Drill[] = [
     blurb: 'Feints, heavies, kicks, chained swings, blocks and counters. This is the real fight.',
     goal: 'Take no hits and land at least one',
     build: (r, n) => times(n, (i) => mixed(r, beat(r, i))),
-    defence: { block: 0.4, counter: 0.2, reaction: 230 },
+    defence: { block: 0.4, counter: 0.2, reaction: 230, kickHeld: 0.7 },
     passed: (s) => unhurt(s) && s.hits >= 1,
   },
 ]
@@ -139,8 +139,8 @@ export interface Style {
   next: (r: Rng) => Intent
 }
 export const STYLES: Style[] = [
-  { id: 'aggressive', name: 'Aggressor', blurb: 'Rarely defends, never stops swinging.', defence: { block: 0.2, counter: 0.05, reaction: 260 }, next: (r) => mixed(r, pick(r, [0, 0, 100]), 0.15, 0.35, 0.05) },
-  { id: 'feinter', name: 'Trickster', blurb: 'Most attacks are not what they look like.', defence: { block: 0.5, counter: 0.1, reaction: 230 }, next: (r) => mixed(r, pick(r, [0, 200, 500]), 0.65, 0.1, 0.1) },
-  { id: 'turtle', name: 'Turtle', blurb: 'Blocks nearly everything and ripostes. Bring kicks.', defence: { block: 0.9, counter: 0, reaction: 180 }, next: (r) => mixed(r, pick(r, [900, 1500]), 0.1, 0.2, 0.1) },
-  { id: 'counter', name: 'Duellist', blurb: 'Counters your attack type. Feint to beat it.', defence: { block: 0.3, counter: 0.55, reaction: 210 }, next: (r) => mixed(r, pick(r, [200, 500, 900]), 0.35, 0.2, 0.1) },
+  { id: 'aggressive', name: 'Aggressor', blurb: 'Rarely defends, never stops swinging.', defence: { block: 0.2, counter: 0.05, reaction: 260, kickHeld: 0.5 }, next: (r) => mixed(r, pick(r, [0, 0, 100]), 0.15, 0.35, 0.05) },
+  { id: 'feinter', name: 'Trickster', blurb: 'Most attacks are not what they look like.', defence: { block: 0.5, counter: 0.1, reaction: 230, kickHeld: 0.7 }, next: (r) => mixed(r, pick(r, [0, 200, 500]), 0.65, 0.1, 0.1) },
+  { id: 'turtle', name: 'Turtle', blurb: 'Blocks nearly everything and ripostes. Bring kicks.', defence: { block: 0.9, counter: 0, reaction: 180, kickHeld: 0.5 }, next: (r) => mixed(r, pick(r, [900, 1500]), 0.1, 0.2, 0.1) },
+  { id: 'counter', name: 'Duellist', blurb: 'Counters your attack type. Feint to beat it.', defence: { block: 0.3, counter: 0.55, reaction: 210, kickHeld: 0.7 }, next: (r) => mixed(r, pick(r, [200, 500, 900]), 0.35, 0.2, 0.1) },
 ]

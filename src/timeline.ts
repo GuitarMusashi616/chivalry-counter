@@ -9,6 +9,7 @@ export const PHASE_STYLE: Record<string, { fill: string; name: string }> = {
   blocking: { fill: '#3f78c9', name: 'Holding block' },
   stunned: { fill: '#8a4fa8', name: 'Stunned' },
   dodge: { fill: '#3c9d86', name: 'Dodge' },
+  down: { fill: '#6b1c1c', name: 'Down' },
 }
 const GUARD = '#8fc4ff'
 

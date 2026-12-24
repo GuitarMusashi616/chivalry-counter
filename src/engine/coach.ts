@@ -91,19 +91,21 @@ export function runPlan(w: World, id: PlanId, st: PlanState, me = 0, guardAfter 
     st.at = w.t
   }
   const [verb, type] = id.split(':') as [string, Strike | undefined]
+  const threat = isLive(e) || w.projectiles.some((p) => p.owner !== me)
   // Step into range for anything that has to connect.
   const reach = rangeOf(weaponOf(f), f.move?.type ?? (verb === 'jab' || verb === 'kick' ? verb : type ?? 'slash'))
   // Never walk into a swing you are only trying to stop: it might miss.
   const passive = verb === 'block' || verb === 'counter' || verb === 'stepBack'
   if (!verb.startsWith('dodge') && !(passive && isLive(e)) && (verb !== 'block' || attacking(f)) && dist(f, e) > reach - 10) inp.forward = 1
   if (st.acted) {
-    // Afterwards, guard whenever free. Never re-press block during a windup: that cancels it.
-    inp.block = guardAfter && !attacking(f)
+    // Afterwards, guard only when something is coming: a held block drains and invites kicks.
+    // Never re-press block during a windup: that cancels it.
+    inp.block = guardAfter && !attacking(f) && threat && e.move?.type !== 'kick'
     return inp
   }
   switch (verb) {
     case 'block':
-      inp.block = true
+      inp.block = threat
       break
     case 'counter':
       if (canFeint(f)) {
@@ -149,7 +151,7 @@ interface Outcome { dealt: number; taken: number; stamina: number; tempo: number
 function playOut(start: World, brain: Brain, id: PlanId): Outcome {
   const w = cloneWorld(start)
   const st: PlanState = { acted: false, at: 0 }
-  const hp = [w.f[0].hp, w.f[1].hp]
+  let dealt = 0, taken = 0
   const stam = w.f[0].stamina - w.f[1].stamina
   const notes = new Set<string>()
   let riposted = false
@@ -183,6 +185,11 @@ function playOut(start: World, brain: Brain, id: PlanId): Outcome {
       // this particular hypothesis has them manage it.
       const arrived = e.who === 0 && (e.k === 'hit' || (e.k === 'blocked' && !start.f[1].blocking)) && isStrike(e.move.type)
       if (!tempo && arrived) tempo = 1 - t / 1700
+      if (e.k === 'hit') {
+        if (e.who === 0) dealt += e.damage
+        else taken += e.damage
+      }
+      if (e.k === 'kill') e.who === 0 ? (dealt += 40) : (taken += 40)
       if (e.k === 'hit') notes.add(e.who === 0 ? 'landed' : 'gotHit')
       if (e.k === 'blocked') notes.add(e.who === 0 ? 'theyBlocked' : 'youBlocked')
       if (e.k === 'countered' && e.who === 1) notes.add('countered')
@@ -191,7 +198,7 @@ function playOut(start: World, brain: Brain, id: PlanId): Outcome {
     }
   }
   return {
-    dealt: hp[1] - w.f[1].hp, taken: hp[0] - w.f[0].hp,
+    dealt, taken,
     stamina: w.f[0].stamina - w.f[1].stamina - stam, tempo, notes,
   }
 }
@@ -224,6 +231,12 @@ export function optionsFor(w: World): Plan[] {
   const [f, e] = w.f
   let plans = plansFor(situationOf(w))
   const thrown = situationOf(w) === 'incoming' && (e.move?.type === 'throw' || w.projectiles.length > 0)
+  if (situationOf(w) === 'incoming' && e.move && (e.move.type === 'kick' || e.move.type === 'jab') && !attacking(f)) {
+    // Nothing to match here: a counter needs a weapon attack.
+    const swing: Plan[] = weaponOf(f).slash ? STRIKES.map((x) => ({ id: `attack:${x}`, label: `Swing a${x === 'overhead' ? 'n' : ''} ${x}` })) : []
+    const block: Plan = { id: 'block', label: 'Block' }
+    return [...swing, block, { id: 'stepBack', label: 'Step back' }, { id: 'dodgeBack', label: 'Dodge back' }, { id: 'jab', label: 'Jab' }, { id: 'kick', label: 'Kick' }]
+  }
   if (thrown) {
     const armed = !!weaponOf(f).slash
     plans = plans.filter((p) => p.id === 'block' || (armed && p.id === 'counter:slash'))
@@ -248,7 +261,7 @@ export function rank(w: World, brain: Brain, plans = optionsFor(w)): Ranked[] {
       const notes = new Set<string>()
       hyps.forEach((h, n) => {
         const o = playOut(w, { ...h.brain, plan: { ...h.brain.plan } }, plan.id)
-        score += h.p * (o.dealt - o.taken * 1.4 + o.stamina * 0.3 + o.tempo * 60 + (o.notes.has('kickStun') ? 15 : 0))
+        score += h.p * (o.dealt - o.taken * 1.4 + o.stamina * 0.3 + o.tempo * 60 + (o.notes.has('kickStun') ? 15 : 0) - (o.notes.has('gotKicked') ? 45 : 0))
         if (n === 0 || o.notes.has('kickStun')) o.notes.forEach((x) => notes.add(x))
       })
       return { plan, score: Math.round(score), why: explain(w, plan, notes) }
@@ -259,6 +272,8 @@ export function rank(w: World, brain: Brain, plans = optionsFor(w)): Ranked[] {
 function explain(w: World, plan: Plan, n: Set<string>): string {
   const e = w.f[1]
   const verb = plan.id.split(':')[0]
+  if (n.has('gotKicked')) return 'A kick goes straight through a held block and stuns you.'
+  if (w.f[1].move?.type === 'kick' && isLive(w.f[1]) && n.has('landed')) return 'A kick cannot stop your swing, so you trade 5 damage for a real hit.'
   if (n.has('kickStun')) return 'They are holding block, so the kick stuns them and opens a free hit.'
   if (n.has('countered')) return 'Matches their attack type: no stamina lost, and your swing is already on its way.'
   if (verb === 'counter' && e.move?.type === plan.id.split(':')[1] && !n.has('gotHit')) return 'Protects you if it reaches, and your swing punishes it if it misses.'

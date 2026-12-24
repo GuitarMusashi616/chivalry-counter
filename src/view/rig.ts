@@ -198,7 +198,11 @@ export class Rig {
       this.upper.add(this.weapon.mesh)
     }
     this.root.position.set(f.x, 0, f.z)
-    this.root.rotation.y = f.yaw
+    this.root.rotation.order = 'YXZ'
+    // Knocked down: topple backwards.
+    const fall = f.phase === 'down' ? Math.min(1, f.t / 420) ** 2 : 0
+    this.root.rotation.set((fall * Math.PI) / 2, f.yaw, 0)
+    this.root.position.y = fall * 18
     const drop = f.crouch ? 45 : 0
     this.upper.position.y = PIVOT_Y - drop
     this.upper.rotation.x = f.pitch
@@ -249,7 +253,7 @@ export class Rig {
     // In first person, hold the weapon clear of the crosshair.
     const idle: Pose = this.firstPerson ? { grip: v([30, -34, 44]), dir: v([0.12, 0.84, 0.52]).normalize(), edge: 'fwd' } : { grip: v([17, -30, 36]), dir: v([-0.22, 0.86, 0.46]).normalize(), edge: 'fwd' }
     if (f.blocking) return { grip: v([30, -12, 40]), dir: v([-0.86, 0.48, 0.16]).normalize(), edge: 'fwd' }
-    if (f.phase === 'stunned') return { grip: v([30, -48, 22]), dir: v([0.5, -0.25, 0.8]).normalize(), edge: 'fwd' }
+    if (f.phase === 'stunned' || f.phase === 'down') return { grip: v([30, -48, 22]), dir: v([0.5, -0.25, 0.8]).normalize(), edge: 'fwd' }
     const m = f.move
     if (!m || m.type === 'jab' || m.type === 'kick') return idle
     const type: MoveType = m.type === 'throw' || m.type === 'special' ? 'overhead' : m.type

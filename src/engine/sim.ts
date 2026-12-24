@@ -9,12 +9,12 @@
 //                   caught something, it only stops the attack type it matches.
 import { rules } from './rules'
 import { WEAPONS, isStrike, rangeOf, timingOf, CONTACT, type MoveType, type Strike, type Timing } from './weapons'
-import { PIVOT_Y, dist, inFront, segmentHitsBody, swingSegment, wrap, yawTo, type Body, type V3 } from './geometry'
+import { PIVOT_Y, aimOff, dist, segmentHitsBody, swingSegment, wrap, yawTo, type Body, type V3 } from './geometry'
 
 export const DT = 5
 const RAD = Math.PI / 180
 
-export type Phase = 'idle' | 'holding' | 'windup' | 'release' | 'recovery' | 'blocked' | 'stunned' | 'dodge'
+export type Phase = 'idle' | 'holding' | 'windup' | 'release' | 'recovery' | 'blocked' | 'stunned' | 'dodge' | 'down'
 export type Origin = 'opener' | 'combo' | 'riposte' | 'counter'
 export interface Move {
   id: number
@@ -65,6 +65,8 @@ export interface Fighter extends Body {
   dur: number
   move: Move | null
   blocking: boolean
+  /** When the current block went up. */
+  blockSince: number
   /** Raw state of the block button, to detect a fresh press. */
   blockHeld: boolean
   guard: Guard | null
@@ -96,7 +98,9 @@ export interface World {
 
 export type SimEvent =
   | { k: 'start' | 'feint' | 'whiff' | 'cancel' | 'windup'; who: number; t: number; move: Move }
-  | { k: 'hit'; who: number; t: number; move: Move; damage: number }
+  /** `aimOff` is set when the victim was protected but looking this many degrees away. */
+  | { k: 'hit'; who: number; t: number; move: Move; damage: number; aimOff?: number }
+  | { k: 'kill'; who: number; t: number; move: Move }
   | { k: 'blocked' | 'countered'; who: number; t: number; move: Move }
   | { k: 'guarded'; who: number; t: number; move: Move; guard: 'riposte' | 'counter' }
   | { k: 'interrupted'; who: number; t: number; move: Move }
@@ -104,10 +108,13 @@ export type SimEvent =
   | { k: 'blockUp' | 'blockDown' | 'dodge'; who: number; t: number }
 /** In every attack event, `who` is the attacker. In stunned/block/dodge it is the fighter it happens to. */
 
+export const MAX_HP = 150
+const DOWN_MS = 1700
+
 export function makeFighter(loadout: string[], x: number, z: number, yaw: number): Fighter {
   return {
-    x, z, yaw, pitch: 0, crouch: false, hp: 150, stamina: 100, loadout, slot: 0, ammo: 6,
-    phase: 'idle', t: 0, dur: 0, move: null, blocking: false, blockHeld: false, guard: null, riposteUntil: -1, buffer: null,
+    x, z, yaw, pitch: 0, crouch: false, hp: MAX_HP, stamina: 100, loadout, slot: 0, ammo: 6,
+    phase: 'idle', t: 0, dur: 0, move: null, blocking: false, blockSince: 0, blockHeld: false, guard: null, riposteUntil: -1, buffer: null,
     jabReady: 0, kickReady: 0, specialReady: 0, dodgeReady: 0, dodgeX: 0, dodgeZ: 0, spentAt: -9999, speed: 0,
   }
 }
@@ -209,6 +216,10 @@ function advance(w: World, i: number, inp: Input, ev: SimEvent[]) {
   f.blockHeld = inp.block
   const was = f.blocking
   f.blocking = inp.block && canGuard(f) && f.stamina > 0
+  if (f.blocking && !was) {
+    f.blockSince = w.t
+    spend(w, f, rules.blockRaise)
+  }
   if (f.blocking !== was) ev.push({ k: f.blocking ? 'blockUp' : 'blockDown', who: i, t: w.t })
 
   if (f.blocking) spend(w, f, (rules.blockDrain * DT) / 1000)
@@ -231,6 +242,10 @@ function cancelMove(w: World, i: number, ev: SimEvent[]) {
 }
 
 function walk(f: Fighter, inp: Input) {
+  if (f.phase === 'down') {
+    f.speed = 0
+    return
+  }
   if (f.phase === 'dodge') {
     const v = rules.dodgeDistance / rules.dodgeMs
     f.x += f.dodgeX * v * DT
@@ -283,6 +298,11 @@ function endPhase(w: World, i: number, inp: Input, ev: SimEvent[]) {
       f.slot = 0
     }
   } else {
+    // Knocked down: a fresh opponent takes their place.
+    if (f.phase === 'down') {
+      f.hp = MAX_HP
+      f.stamina = 100
+    }
     f.move = null
     setPhase(f, 'idle', 0)
   }
@@ -384,6 +404,7 @@ function begin(w: World, i: number, type: MoveType, alt: boolean, origin: Origin
 function touches(w: World, i: number): boolean {
   const f = w.f[i]
   if (f.phase !== 'release' || !f.move || f.move.resolved || f.move.type === 'throw') return false
+  if (w.f[1 - i].phase === 'down') return false
   const range = rangeOf(weaponOf(f), f.move.type, f.move.alt)
   if (dist(f, w.f[1 - i]) > range + 40) return false
   const [a, b] = swingSegment(f, f.move.type, f.move.alt, f.t / f.dur, range)
@@ -402,15 +423,21 @@ function resolveContact(w: World, i: number, ev: SimEvent[]) {
     setPhase(att, 'blocked', rules.blockedMs)
   }
 
+  // You protect what you look at: compare the view with the weapon as it comes in.
+  const [grip, tip] = swingSegment(att, m.type, m.alt, att.t / att.dur, rangeOf(weaponOf(att), m.type, m.alt))
+  const along = Math.min(1, (0.55 * dist(att, def)) / Math.max(1, Math.hypot(tip[0] - grip[0], tip[2] - grip[2])))
+  const off = aimOff(def, [grip[0] + (tip[0] - grip[0]) * along, PIVOT_Y, grip[2] + (tip[2] - grip[2]) * along])
+  const covered = off <= rules.guardAngle
+  const missedCover = !covered && (def.blocking || guards(def, m.type)) ? Math.round(off) : undefined
+
   if (m.type === 'kick') {
     // Only a held block is stunned. Riposting, countering and attacking are not.
-    const stun = def.blocking && inFront(def, att)
-    def.hp -= t.damage
-    ev.push({ k: 'hit', ...at, damage: t.damage })
+    const stun = def.blocking && covered
+    if (hurt(w, 1 - i, t.damage, at, ev)) return
     if (stun) stagger(w, 1 - i, rules.kickStun, 'kick', ev)
     return
   }
-  if (inFront(def, att)) {
+  if (covered) {
     if (guards(def, m.type)) {
       catchWithGuard(w, 1 - i, at, ev)
       stopped()
@@ -427,12 +454,29 @@ function resolveContact(w: World, i: number, ev: SimEvent[]) {
       return
     }
   }
-  def.hp -= t.damage
-  ev.push({ k: 'hit', ...at, damage: t.damage })
+  const dead = hurt(w, 1 - i, t.damage, at, ev, missedCover)
   if (weaponOf(att).damageType === 'Blunt' && isStrike(m.type)) setPhase(att, 'recovery', t.thwack)
+  if (dead) return
   // An attack already in its release phase carries on, so both fighters can trade.
   if (def.phase === 'release') return
   stagger(w, 1 - i, m.type === 'jab' && attacking(def) ? rules.jabStun : rules.hitStun, m.type === 'jab' ? 'jab' : 'hit', ev)
+}
+
+/** Applies damage. Returns true if it killed. */
+function hurt(w: World, d: number, damage: number, at: { who: number; t: number; move: Move }, ev: SimEvent[], off?: number): boolean {
+  const def = w.f[d]
+  def.hp -= damage
+  ev.push({ k: 'hit', ...at, damage, ...(off !== undefined && { aimOff: off }) })
+  if (def.hp > 0) return false
+  if (isLive(def)) ev.push({ k: 'interrupted', who: d, t: w.t, move: { ...def.move! } })
+  def.move = null
+  def.guard = null
+  def.blocking = false
+  def.buffer = null
+  def.riposteUntil = -1
+  setPhase(def, 'down', DOWN_MS)
+  ev.push({ k: 'kill', ...at })
+  return true
 }
 
 function guards(def: Fighter, type: MoveType) {
@@ -484,14 +528,16 @@ function stepProjectiles(w: World, ev: SimEvent[]) {
     const d = 1 - p.owner
     const def = w.f[d]
     const move: Move = { id: p.moveId, type: 'throw', heavy: false, alt: false, origin: 'opener', feinted: false, resolved: true, startedAt: p.born }
-    if (segmentHitsBody(from, p.pos, def)) {
+    if (def.phase !== 'down' && segmentHitsBody(from, p.pos, def)) {
       const at = { who: p.owner, t: w.t, move }
-      if (inFront(def, w.f[p.owner])) {
+      const thrower = w.f[p.owner]
+      const off = aimOff(def, [thrower.x, PIVOT_Y, thrower.z])
+      if (off <= rules.guardAngle) {
         if (guards(def, 'throw')) { catchWithGuard(w, d, at, ev); return false }
         if (def.blocking) { spend(w, def, 8); ev.push({ k: 'blocked', ...at }); return false }
       }
-      def.hp -= p.damage
-      ev.push({ k: 'hit', ...at, damage: p.damage })
+      const missed = off > rules.guardAngle && (def.blocking || guards(def, 'throw')) ? Math.round(off) : undefined
+      if (hurt(w, d, p.damage, at, ev, missed)) return false
       if (def.phase !== 'release') stagger(w, d, rules.hitStun, 'hit', ev)
       return false
     }

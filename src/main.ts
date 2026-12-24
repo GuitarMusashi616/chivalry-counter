@@ -2,6 +2,7 @@ import '@fontsource/barlow/400.css'
 import '@fontsource/barlow/500.css'
 import '@fontsource/barlow-condensed/500.css'
 import '@fontsource/barlow-condensed/600.css'
+import '@fontsource/cinzel/600.css'
 import './style.css'
 import { Scene } from './view/scene'
 import { ACTION_NAMES, Controls, goFullscreen, keyName, lockPointer, type Action } from './input'
@@ -11,11 +12,12 @@ import { DRILLS, STYLES } from './engine/drills'
 import { LESSONS, record, type Frame, type Lesson } from './engine/lessons'
 import { LOADOUTS, MELEE_IDS, WEAPONS, DATA_COMMIT, type MoveType } from './engine/weapons'
 import { RULE_DEFS, RULE_KEYS, loadRules, rules, setRule, type RuleKey } from './engine/rules'
-import { DT, impactEta, isLive, makeWorld, step, type Press, type SimEvent, type World } from './engine/sim'
+import { DT, MAX_HP, impactEta, isLive, makeWorld, step, type Press, type SimEvent, type World } from './engine/sim'
 import { makeBrain, think } from './engine/brain'
-import type { PlanId, Situation } from './engine/coach'
+import type { PlanId } from './engine/coach'
 import type { Exchange } from './engine/tracker'
 import { drawTimeline, legendHtml } from './timeline'
+import { Readout, foeAction, moveName, shield } from './readout'
 
 loadRules()
 const $ = <T extends HTMLElement>(sel: string, root: ParentNode = document) => root.querySelector<T>(sel)!
@@ -28,6 +30,7 @@ const controls = new Controls()
 const prefs = {
   tab: 'learn' as Tab, lesson: 'phases', drill: 'counter', style: 'aggressive', loadout: 'officer', enemy: 'longsword',
   length: 3, speed: 0.5, sparSpeed: 0.8, adapt: true, hints: 'fade' as Options['hints'], limit: 0, autoFace: false,
+  names: 'always' as 'always' | 'decide' | 'off',
   view: 'third' as 'first' | 'third', dpi: 800, cm360: 30, invert: false, fov: 100, volume: 0.5, hitboxes: false,
   mastered: [] as string[], best: {} as Record<string, number>,
 }
@@ -51,13 +54,15 @@ let paused = false
 let lesson: { l: Lesson; frames: Frame[]; rec: Recorder; at: number; playing: boolean; rate: number } | null = null
 let demo: { w: World; brains: ReturnType<typeof makeBrain>[] } | null = null
 let toast: { text: string; tone: string; until: number } | null = null
-let flash = { kind: '', until: 0 }
+let readout = new Readout()
+/** Set while the browser is switching to fullscreen, which can briefly drop the mouse. */
+let starting = false
 
 const key = (a: Action) => `<kbd>${keyName(controls.binds[a])}</kbd>`
 const kbd = (s: string) => `<kbd>${s}</kbd>`
 
 /** Which real keys perform a plan. */
-function keysFor(id: PlanId, situation: Situation): string {
+function keysFor(id: PlanId): string {
   const [verb, type] = id.split(':') as [string, Action]
   switch (verb) {
     case 'counter': return `hold ${key('block')} then ${key(type)}`
@@ -67,7 +72,7 @@ function keysFor(id: PlanId, situation: Situation): string {
     case 'stepBack': return key('back')
     case 'dodgeBack': return `${key('back')} + ${key('dodge')}`
     case 'dodgeSide': return `${key('right')} + ${key('dodge')}`
-    case 'block': return `${key('block')}${situation === 'incoming' ? ' held' : ''}`
+    case 'block': return `hold ${key('block')}`
     default: return key(verb as Action)
   }
 }
@@ -98,9 +103,11 @@ const check = (k: keyof typeof prefs, label: string) =>
 const SHOW: Partial<Record<keyof typeof prefs, (n: number) => string>> = {
   length: (n) => (n === 1 ? '1 (isolated)' : String(n)), speed: pct, sparSpeed: pct, fov: (n) => `${n}°`, volume: pct,
 }
+const NAMES: [string, string][] = [['always', 'Yes'], ['decide', 'Only in Decide'], ['off', 'No, I will read the swing']]
 const gear = () =>
   select('loadout', 'Your class', LOADOUTS.map((l) => [l.id, l.name])) +
-  select('enemy', 'Their weapon', [['random', 'Random each time'], ...MELEE_IDS.map((id): [string, string] => [id, WEAPONS[id].name])])
+  select('enemy', 'Their weapon', [['random', 'Random each time'], ...MELEE_IDS.map((id): [string, string] => [id, WEAPONS[id].name])]) +
+  select('names', 'Name their attacks', NAMES)
 
 function drillList() {
   return `<ul class="rows">${DRILLS.map((d) => {
@@ -123,16 +130,18 @@ function page(): string {
           <div class="field" style="justify-content:end;gap:8px">${check('adapt', 'Adjust difficulty for me')}${check('autoFace', 'Turn toward them for me')}</div>
         </div>${drillList()}`
     case 'decide':
-      return `<p class="lead">The fight freezes at every choice, all the way through the string. Press the move you would make; it plays out, then stops at the next one.</p>
+      return `<p class="lead">The fight freezes at every choice, all the way through the string. Press the move you would make; it plays out, then stops at the next one. You still aim with the mouse, even while it is frozen.</p>
         <div class="fields">${gear()}
           ${slider('length', 'Attacks in a row', 1, 8, 1, SHOW.length!)}
           ${select('limit', 'Time to decide', [['0', 'No limit'], ['3', '3 seconds'], ['1.5', '1.5 seconds'], ['0.8', '0.8 seconds'], ['0.5', '0.5 seconds']])}
+          <div class="field" style="justify-content:end">${check('autoFace', 'Turn toward them for me')}</div>
         </div>${drillList()}`
     case 'spar':
       return `<p class="lead">A full bout against one kind of opponent.</p>
         <div class="fields">${gear()}
           ${slider('sparSpeed', 'Speed', 0.3, 1.2, 0.05, pct)}
           ${select('hints', 'Hints and timing bar', [['fade', 'Below 80% speed'], ['always', 'Always'], ['off', 'Never']])}
+          <div class="field" style="justify-content:end">${check('autoFace', 'Turn toward them for me')}</div>
         </div><ul class="rows">${STYLES.map((s) => choice('style', s.id, prefs.style === s.id, s.name, s.blurb)).join('')}</ul>`
     case 'settings':
       return settingsPage()
@@ -148,6 +157,7 @@ function settingsPage() {
       <label class="field">Centimetres per full turn<input type="number" data-pref="cm360" min="3" max="300" step="0.1" value="${prefs.cm360}"></label>
       ${select('view', 'Camera', [['third', 'Third person'], ['first', 'First person']])}
       ${slider('fov', 'Horizontal field of view', 70, 130, 1, SHOW.fov!)}
+      ${select('names', 'Name their attacks', NAMES)}
       ${slider('volume', 'Volume', 0, 1, 0.05, pct)}
     </div>
     <p class="lead">To match the game, measure how far you move the mouse there to turn all the way round, and enter it here.</p>
@@ -279,8 +289,13 @@ async function begin() {
   hud.hidden = false
   sheetKey = ''
   buildHud()
-  await goFullscreen()
+  readout = new Readout()
+  // Capture the mouse first: entering fullscreen uses up the click that allows it.
+  starting = true
   await resume()
+  await goFullscreen()
+  starting = false
+  if (session && !paused && !document.pointerLockElement) await lockPointer(canvas)
 }
 async function resume() {
   paused = false
@@ -318,8 +333,9 @@ hud.addEventListener('click', (e) => {
   if (act === 'quit') quit()
   else if (act === 'resume' || (e.target as HTMLElement).classList.contains('paused')) void resume()
 })
-document.addEventListener('pointerlockchange', () => { if (!document.pointerLockElement && session && !paused) pause() })
-addEventListener('blur', () => { if (session) pause() })
+document.addEventListener('pointerlockchange', () => { if (!document.pointerLockElement && session && !paused && !starting) pause() })
+addEventListener('blur', () => { if (session && !starting) pause() })
+controls.onClick = () => { if (session && !paused && !starting && !document.pointerLockElement) void lockPointer(canvas) }
 
 controls.onKey = (code) => {
   if (!session) return false
@@ -332,7 +348,9 @@ controls.onKey = (code) => {
   return false
 }
 
-let blockTap = false
+/** How long block must be held to choose it. A counter starts with the same button. */
+const HOLD_MS = 450
+let blockFrom = 0
 let backTap = false
 controls.onAction = (a) => {
   if (!session || paused) return
@@ -349,18 +367,23 @@ controls.onAction = (a) => {
 
   if (session.auto) {
     if (session.state !== 'frozen') return
-    if (a === 'block') return void (blockTap = true)
+    if (a === 'block') return void (blockFrom = performance.now())
     if (a === 'back') return void (backTap = true)
     if (!p) return
     const id = session.planFor(p.cmd, controls.is('block'), controls.is('back'), controls.is('left') || controls.is('right'))
-    blockTap = backTap = false
+    blockFrom = 0
+    backTap = false
     if (id) session.choose(id)
   } else if (p) session.press(p, ACTION_NAMES[a])
 }
-/** In Decide, tapping block means block; holding it and attacking means counter. */
-function pollBlockTap() {
-  if (blockTap && !controls.is('block')) {
-    blockTap = false
+/** In Decide, holding block chooses it; attacking while it is held means counter. */
+function pollHeld(now: number) {
+  if (blockFrom && (!controls.is('block') || session?.state !== 'frozen')) blockFrom = 0
+  const held = blockFrom ? Math.min(1, (now - blockFrom) / HOLD_MS) : 0
+  const bar = hud.querySelector<HTMLElement>('.holdbar i')
+  if (bar) bar.style.transform = `scaleX(${held})`
+  if (held >= 1) {
+    blockFrom = 0
     session?.choose('block')
   }
   if (backTap && !controls.is('back')) {
@@ -385,8 +408,8 @@ function liveInput(): Live {
 
 function buildHud() {
   hud.innerHTML = `<div class="topbar"><div class="l"></div><div class="pips"></div><div class="r"></div></div>
-    <div class="cross"></div><div class="toast" aria-live="polite"></div><div class="aid"></div>
-    <div class="vitals you"></div><div class="vitals them"></div><div id="sheet"></div>`
+    <div class="foe"></div><div class="center"></div><div class="toast" aria-live="polite"></div><div class="aid"></div>
+    <div class="plate"></div><div class="vitals"></div><div class="held"></div><div id="sheet"></div>`
 }
 const set = (el: HTMLElement, html: string) => {
   // Compare against the source string: innerHTML is normalised by the browser.
@@ -398,6 +421,17 @@ const set = (el: HTMLElement, html: string) => {
 const TONE: Record<string, string> = { countered: 'top', blocked: 'good', guarded: 'good', avoided: 'good', stopped: 'good', hit: 'bad', kicked: 'bad' }
 const WORD: Record<string, string> = { countered: 'countered', blocked: 'blocked', guarded: 'protected', avoided: 'avoided', stopped: 'stopped', hit: 'hit you', kicked: 'kick-stunned you' }
 
+/** Bars keep showing what was just lost for a moment, as a darker strip. */
+const trail = { hp: 1, st: 1, foe: 1, last: 0 }
+function lag(k: 'hp' | 'st' | 'foe', value: number, dt: number) {
+  trail[k] = value >= trail[k] ? value : Math.max(value, trail[k] - dt * (0.12 + (trail[k] - value) * 1.6))
+  return trail[k]
+}
+const meter = (cls: string, value: number, ghost: number) =>
+  `<div class="${cls}"><i class="lost" style="width:${(ghost * 100).toFixed(1)}%"></i><i class="now" style="width:${(value * 100).toFixed(1)}%"></i></div>`
+const BLADE = 'M31 4 L36 2 L35 7 L15 29 L11 25 Z M8 23 L17 32 L15 34 L12 32 L6 38 L2 34 L8 28 L6 25 Z'
+const EMBLEM = `<svg viewBox="0 0 40 40" aria-hidden="true"><path d="${BLADE}"/><path d="${BLADE}" transform="matrix(-1 0 0 1 40 0)"/></svg>`
+
 function updateHud(now: number) {
   const s = session!
   const w = s.world
@@ -405,27 +439,31 @@ function updateHud(now: number) {
   const xs = s.tracker.s.exchanges
   set($('.topbar .l', hud), `${spar ? s.o.style.name : s.drill.name}<small>${spar ? `Against ${s.enemyName().toLowerCase()}` : s.auto ? `Against ${s.enemyName().toLowerCase()}` : s.drill.goal}</small>`)
   set($('.topbar .r', hud), spar
-    ? `${s.score.you} : ${s.score.them}<small>${pct(s.speed)} speed</small>`
-    : s.auto ? `${s.decisions.filter((d) => d.grade === 'best').length} of ${s.decisions.length} best<small>this string</small>`
-      : `${pct(s.speed)} speed<small>${s.streak ? `${s.streak} in a row` : `${s.passes} of ${s.reps} passed`}</small>`)
+    ? `${s.score.you} : ${s.score.them}<small>${s.points} points, ${pct(s.speed)} speed</small>`
+    : s.auto ? `${s.decisions.filter((d) => d.grade === 'best').length} of ${s.decisions.length} best<small>${s.points} points</small>`
+      : `${pct(s.speed)} speed<small>${s.streak ? `${s.streak} in a row` : `${s.passes} of ${s.reps} passed`}, ${s.points} points</small>`)
   const pips = spar ? '' : s.auto
     ? s.decisions.map((d) => `<i class="${d.grade === 'best' ? 'top' : d.grade === 'fine' ? 'good' : 'bad'}"></i>`).join('')
     : Array.from({ length: Math.max(s.length, xs.length) }, (_, i) => `<i class="${xs[i] ? (xs[i].result ? TONE[xs[i].result!] : 'now') : ''}"></i>`).join('')
   set($('.pips', hud), pips)
-  $('.cross', hud).className = `cross ${now < flash.until ? flash.kind : ''}`
+  set($('.center', hud), readout.html(w, now))
+  updateFoe(s)
   const t = $('.toast', hud)
   const showToast = toast && now < toast.until && s.state === 'fighting'
   t.className = `toast ${showToast ? toast!.tone : ''}`
   if (t.textContent !== (showToast ? toast!.text : '')) t.textContent = showToast ? toast!.text : ''
 
-  const bars = (i: number) => {
-    const f = w.f[i]
-    const wpn = WEAPONS[f.loadout[f.slot]]
-    return `<div>${wpn.name}${wpn.slash || !spar ? '' : `, ${f.ammo} left`}</div>${spar ? `<div class="bar"><i style="transform:scaleX(${Math.max(0, f.hp / 150).toFixed(3)})"></i></div>` : ''}<div class="bar st"><i style="transform:scaleX(${(f.stamina / 100).toFixed(2)})"></i></div>`
-  }
   const quiet = s.state === 'fighting'
-  $('.vitals.you', hud).hidden = $('.vitals.them', hud).hidden = !quiet
-  if (quiet) { set($('.vitals.you', hud), bars(0)); set($('.vitals.them', hud), bars(1)) }
+  const dt = Math.min(0.1, (now - trail.last) / 1000)
+  trail.last = now
+  const [me, foe] = w.f
+  const hp = Math.max(0, me.hp / MAX_HP), st = me.stamina / 100, fhp = Math.max(0, foe.hp / MAX_HP)
+  set($('.vitals', hud), `<div class="badge">${EMBLEM}</div><div class="meters">${meter('hp', hp, lag('hp', hp, dt))}${meter('st', st, lag('st', st, dt))}</div>`)
+  $('.plate', hud).hidden = !quiet
+  set($('.plate', hud), `${meter('foehp', fhp, lag('foe', fhp, dt))}<small>Enemy</small><b>${s.enemyName()}</b>`)
+  const wpn = WEAPONS[me.loadout[me.slot]]
+  $('.held', hud).hidden = !quiet
+  set($('.held', hud), `${wpn.name}${wpn.slash || !spar ? '' : ` &times; ${me.ammo}`}`)
 
   // Coaching aids
   let aid = ''
@@ -436,10 +474,28 @@ function updateHud(now: number) {
       const win = (rules.guardMs / span) * 100
       aid += `<div class="swing"><div class="track"><div class="win" style="width:${win}%"></div><div class="dot" style="left:${(100 - (eta / span) * 100).toFixed(1)}%"></div></div><p><span>Too early to counter</span><span>Counter now</span></p></div>`
     }
-    if (s.hint) aid += `<div class="hint"><b>${s.hint.plan.label}</b><span>${keysFor(s.hint.plan.id, s.situation)}</span></div>`
+    if (s.hint && foe.phase !== 'down') aid += `<div class="hint"><b>${s.hint.plan.label}</b><span>${keysFor(s.hint.plan.id)}</span></div>`
   }
   set($('.aid', hud), aid)
   updateSheet()
+}
+
+/** Should their attack be named right now? */
+const naming = (s: Session) => prefs.names === 'always' || (prefs.names === 'decide' && s.auto)
+const feintedFrom = (s: Session) => s.tracker.open?.types.at(-2) ?? null
+
+function updateFoe(s: Session) {
+  const el = $('.foe', hud)
+  const w = s.world
+  el.hidden = s.state === 'review' || w.f[1].phase === 'down'
+  if (el.hidden) return
+  const p = scene.labelPoint(w)
+  const act = naming(s) ? foeAction(w, feintedFrom(s)) : null
+  set(el, `${act ? `<div class="act ${act.tone}">${act.text}${act.sub ? `<small>${act.sub}</small>` : ''}</div>` : ''}
+    ${p.side ? `<div class="turn">${p.side < 0 ? '&larr; Turn left' : 'Turn right &rarr;'}</div>` : shield('foe', w.f[1].stamina / 100)}`)
+  const half = el.offsetWidth / 2 + 14
+  el.style.left = `${Math.max(half, Math.min(innerWidth - half, p.x))}px`
+  el.style.top = `${Math.max(130 + el.offsetHeight, p.y)}px`
 }
 
 let sheetKey = ''
@@ -457,13 +513,35 @@ function updateSheet() {
     drawTimeline(c, s.rec, first, Math.max(first + 1500, s.world.t - 500))
   }
 }
-const ASK: Record<Situation, string> = {
-  incoming: 'They are swinging. What do you do?', riposte: 'You blocked it. What now?', opening: 'They are open. What do you do?',
-  theyBlock: 'They raised their block. What now?', neutral: 'Nobody has the initiative. How do you start?',
+const cap = (t: string) => t[0].toUpperCase() + t.slice(1)
+/** Says exactly what is happening, unless you asked to read the swing yourself. */
+function question(s: Session): string {
+  const e = s.world.f[1]
+  const named = naming(s)
+  switch (s.situation) {
+    case 'incoming': {
+      if (!named) return 'They are attacking. What do you do?'
+      if (!e.move || s.world.projectiles.length) return 'A knife is coming. What do you do?'
+      const what = e.move.type === 'throw' ? 'thrown knife' : moveName(e.move)
+      const from = feintedFrom(s)
+      return `<mark>${cap(what)}</mark> ${from ? `feinted from ${from}` : 'incoming'}. What do you do?`
+    }
+    case 'riposte': return 'You blocked it. What now?'
+    case 'theyBlock': return 'They raised their block. What now?'
+    case 'opening':
+      if (e.phase === 'stunned') return 'They are stunned. What do you do?'
+      return named && e.move ? `Their ${moveName(e.move)} ${e.phase === 'blocked' ? 'was stopped' : 'is over'}. What do you do?` : 'They are recovering. What do you do?'
+    default: return 'Nobody has the initiative. How do you start?'
+  }
 }
 function frozenSheet(s: Session) {
-  return `<div class="sheet"><header><h2>${ASK[s.situation]}</h2></header>
-    <ul class="opts">${s.choices.map((p) => `<li>${p.label}<span>${s.situation === 'incoming' && p.id === 'block' ? `tap ${key('block')}` : p.id === 'continue' ? key((s.world.f[0].move?.type ?? 'slash') as Action) + ' again' : keysFor(p.id, s.situation)}</span></li>`).join('')}</ul></div>`
+  const how = (id: PlanId) => {
+    if (id === 'block') return `hold ${key('block')}<span class="holdbar"><i></i></span>`
+    if (id === 'continue') return `${key((s.world.f[0].move?.type ?? 'slash') as Action)} again`
+    return keysFor(id)
+  }
+  return `<div class="sheet"><header><h2>${question(s)}</h2></header>
+    <ul class="opts">${s.choices.map((p) => `<li>${p.label}<span>${how(p.id)}</span></li>`).join('')}</ul></div>`
 }
 const GRADE = { best: ['Best choice', 'good'], fine: ['That works', 'good'], poor: ['Not here', 'bad'] } as const
 function feedbackSheet(d: Decision) {
@@ -473,8 +551,9 @@ function feedbackSheet(d: Decision) {
   const [title, tone] = d.chosen ? GRADE[d.grade] : ['Out of time', 'bad']
   return `<div class="sheet"><header><h2 class="${tone}">${title}</h2><p>${(d.ms / 1000).toFixed(1)} s to decide</p></header>
     <ol class="log ranked">${rows.map((r) => `<li class="${r === mine ? 'mine' : ''}"><span class="n">${d.ranked.indexOf(r) + 1}</span><span>${r.plan.label}${r === mine ? ' (you)' : ''}</span><span>${r.why}</span></li>`).join('')}</ol>
-    ${d.grade === 'best' ? '' : `<p class="keysline">${kbd('Space')} play it out</p>`}</div>`
+    ${d.grade === 'best' ? '' : `<p class="keysline">${d.chosen?.id === 'block' ? `Keep holding ${key('block')} and press ${kbd('Space')} to play it out` : `${kbd('Space')} play it out`}</p>`}</div>`
 }
+const w0 = (s: Session) => s.world.f[0].phase === 'down'
 function describe(x: Exchange) {
   const name = x.types.join(', then ')
   return (x.heavy ? 'heavy ' : '') + name
@@ -491,9 +570,10 @@ function reviewSheet(s: Session) {
       ${worst.length ? `<p>What got through: ${worst.map((x) => `${x.t} (${x.n} of ${x.of})`).join(', ')}.${fooled ? ` ${fooled} of those followed a feint.` : ''}</p>` : ''}
       <p class="keysline">${kbd('Space')} fight again &nbsp; ${kbd('Esc')} pause or leave</p></div>`
   }
-  const head = `<header><h2 class="${s.passed ? 'good' : 'bad'}">${s.passed ? (s.mastered ? 'Passed. Drill mastered' : 'Passed') : 'Not yet'}</h2><p>${s.progress || (s.passed ? '' : s.auto ? 'At least one choice cost you' : s.drill.goal)}</p></header>`
+  const head = `<header><h2 class="${s.passed ? 'good' : 'bad'}">${s.passed ? (s.mastered ? 'Passed. Drill mastered' : 'Passed') : w0(s) ? 'You were taken down' : 'Not yet'}</h2><p>${s.progress || (s.passed ? '' : s.auto ? s.decisions.some((d) => d.grade === 'poor') ? 'At least one choice cost you' : w0(s) ? 'You ran out of health' : 'Right choices, but something got through' : s.drill.goal)}</p></header>`
   const rows = s.auto
-    ? s.decisions.map((d, i) => `<li><span class="n">${i + 1}</span><span>${d.chosen?.label ?? 'No answer'}</span><span class="${d.grade === 'poor' ? 'bad' : d.grade === 'best' ? 'top' : 'good'}">${d.grade === 'best' ? 'Best choice' : `${d.ranked[0].plan.label} was better. ${d.ranked[0].why}`}</span></li>`).join('')
+    ? s.decisions.map((d, i) => `<li><span class="n">${i + 1}</span><span>${d.chosen?.label ?? 'No answer'}</span><span class="${d.grade === 'poor' ? 'bad' : d.grade === 'best' ? 'top' : 'good'}">${d.grade === 'best' ? 'Best choice' : `${d.ranked[0].plan.label} was better. ${d.ranked[0].why}`}</span></li>`).join('') +
+      s.tracker.s.exchanges.filter((x) => TONE[x.result ?? 'avoided'] === 'bad').map((x) => `<li><span class="n"></span><span>${cap(describe(x))} <span class="bad">${WORD[x.result!]}</span></span><span>${x.note}</span></li>`).join('')
     : s.tracker.s.exchanges.map((x, i) => `<li><span class="n">${i + 1}</span><span>${describe(x)}: <span class="${TONE[x.result ?? 'avoided']}">${WORD[x.result ?? 'avoided']}</span></span><span>${x.note}</span></li>`).join('')
   return `<div class="sheet">${head}<canvas role="img" aria-label="Timeline of the string"></canvas>${s.passed ? '' : legendHtml()}
     <ol class="log">${rows}</ol>
@@ -502,14 +582,11 @@ function reviewSheet(s: Session) {
 
 function react(events: SimEvent[], now: number) {
   const s = session!
-  for (const e of events) {
-    if (e.k === 'countered' && e.who === 1) flash = { kind: 'counter', until: now + 550 }
-    else if ((e.k === 'blocked' || e.k === 'guarded') && e.who === 1) flash = { kind: 'block', until: now + 550 }
-    else if (e.k === 'hit' && e.who === 1) flash = { kind: 'hurt', until: now + 550 }
-  }
+  readout.feed(events, now)
   for (const x of s.settled) {
     const bad = TONE[x.result!] === 'bad'
-    if (bad || x.result === 'countered' || x.result === 'stopped') toast = { text: x.note, tone: bad ? 'bad' : 'good', until: now + (bad ? 2200 : 1000) }
+    // The readout already says what went right; this explains what went wrong.
+    if (bad) toast = { text: x.note, tone: 'bad', until: now + 2400 }
   }
   s.settled = []
 }
@@ -531,7 +608,7 @@ function frame(now: number) {
   const ms = Math.max(0, Math.min(100, now - last))
   last = now
   if (session) {
-    pollBlockTap()
+    pollHeld(now)
     let events: SimEvent[] = []
     const before = session.world.t
     if (!paused) {

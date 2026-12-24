@@ -100,6 +100,73 @@ describe('matches the reference footage', () => {
   })
 })
 
+describe('where you look matters', () => {
+  const defend = (look: number, mode: 'block' | 'counter' | 'riposte') => {
+    const w = duel()
+    return play(w, (t, w) => ({
+      block: t >= 200 && (mode !== 'counter' || t < 610),
+      dyaw: faceInput(w.f[0], w.f[1], (look * Math.PI) / 180),
+      presses: mode === 'counter' && t === 600 ? [{ cmd: 'slash' }] : [],
+    }), at(0, 'slash'), 1500)
+  }
+  it.each(['block', 'counter'] as const)('%s works facing them and fails facing away', (mode) => {
+    const good = mode === 'block' ? 'blocked' : 'countered'
+    expect(has(defend(0, mode), good, 1)).toBe(true)
+    expect(has(defend(30, mode), good, 1)).toBe(true)
+    const away = defend(100, mode)
+    expect(has(away, good, 1)).toBe(false)
+    expect(away.some((e) => e.k === 'hit' && e.who === 1 && (e.aimOff ?? 0) > 60)).toBe(true)
+  })
+  it('looking at the sky does not protect you', () => {
+    const w = duel()
+    w.f[0].pitch = 1.2
+    expect(has(play(w, () => ({ block: true }), at(0, 'slash'), 1500), 'hit', 1)).toBe(true)
+  })
+  it.each(STRIKES)('your %s only lands where the weapon goes', (s) => {
+    const swing = (look: number) => play(duel(), (t, w) => ({
+      presses: t === 0 ? [{ cmd: s }] : [], dyaw: faceInput(w.f[0], w.f[1], (look * Math.PI) / 180),
+    }), idle, 1600)
+    expect(has(swing(0), 'hit', 0)).toBe(true)
+    expect(has(swing(180), 'hit', 0)).toBe(false)
+  })
+})
+
+describe('holding block', () => {
+  it('runs you out of stamina within about ten seconds', () => {
+    const w = duel(600)
+    play(w, () => ({ block: true }), idle, 5000)
+    expect(w.f[0].stamina).toBeLessThan(55)
+    play(w, () => ({ block: true }), idle, 5500)
+    expect(w.f[0].stamina).toBeLessThan(5)
+  })
+  it('gets you kicked if you sit behind it', () => {
+    let kicked = 0
+    for (let seed = 1; seed <= 10; seed++) {
+      const w = makeWorld(['longsword'], ['longsword'], 180)
+      const d = DRILLS[0]
+      const brain = makeBrain(d.build({ rng: seed * 31 }, 4), d.defence, seed)
+      for (let t = 0; t < 12000 && !finished(w, brain); t += DT) {
+        const ev = step(w, [{ ...noInput(), block: true, dyaw: faceInput(w.f[0], w.f[1]) }, think(w, brain)])
+        if (ev.some((e) => e.k === 'stunned' && e.who === 0 && e.cause === 'kick')) { kicked++; break }
+      }
+    }
+    expect(kicked).toBeGreaterThanOrEqual(5)
+  })
+})
+
+describe('takedowns', () => {
+  it('knocks them down at zero health, then brings a fresh opponent', () => {
+    const w = duel()
+    w.f[1].hp = 30
+    const log = play(w, at(0, 'slash'), idle, 1500)
+    expect(has(log, 'kill', 0)).toBe(true)
+    expect(w.f[1].phase).toBe('down')
+    play(w, idle, idle, 2000)
+    expect(w.f[1].phase).toBe('idle')
+    expect(w.f[1].hp).toBe(150)
+  })
+})
+
 describe('initiative', () => {
   it.each(MELEE_IDS)('%s: after a hit, your combo beats their fresh swing', (id) => {
     const w = makeWorld([id], [id], 160)

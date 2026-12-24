@@ -31,7 +31,6 @@ export interface Summary {
 export class Tracker {
   s: Summary = { exchanges: [], hits: 0, ripostes: 0, kickStuns: 0, jabStops: 0, punishes: 0, taken: 0, dealt: 0 }
   private mine: Move | null = null
-  private blockUp = -1
   private blockDown = -1
   private presses: { t: number; label: string }[] = []
   private hurtAt = -1
@@ -51,7 +50,6 @@ export class Tracker {
     const done: Exchange[] = []
     for (const e of events) {
       if (e.k === 'blockUp' && e.who === 0) {
-        this.blockUp = e.t
         this.lateBlock(e.t)
       } else if (e.k === 'blockDown' && e.who === 0) this.blockDown = e.t
       else if (e.k === 'dodge') continue
@@ -61,7 +59,7 @@ export class Tracker {
           const last = this.s.exchanges.at(-1)
           if (last?.result === 'hit') {
             last.result = 'kicked'
-            last.note = 'You were holding block when the kick landed. A riposte or counter would not have been stunned.'
+            last.note = 'You were holding block when the kick landed. Raise it later, or attack out of it.'
           }
         }
       } else if ('move' in e) {
@@ -127,7 +125,9 @@ export class Tracker {
       case 'hit':
         this.s.taken += e.damage
         this.hurtAt = e.t
-        return settle('hit', this.whyHit(e.move, e.t))
+        return settle('hit', e.aimOff !== undefined
+          ? `You were looking ${e.aimOff}° away from the swing. Protection only covers where you look.`
+          : this.whyHit(e.move, e.t))
     }
   }
 
@@ -145,8 +145,7 @@ export class Tracker {
       if (m.origin === 'combo') return 'You kept swinging into their turn.'
       return 'Your protection had already run out.'
     }
-    if (this.blockUp > this.blockDown) return 'You were blocking the wrong way. Turn toward the attacker.'
-    if (t - this.blockDown < 400 && this.blockDown > 0) return `You let go of block ${t - this.blockDown} ms too early.`
+    if (t - this.blockDown < 400 && this.blockDown > 0) return `You let go of block ${t - this.blockDown} ms too early. Keep holding it until the hit lands.`
     return 'No answer in time.'
   }
 

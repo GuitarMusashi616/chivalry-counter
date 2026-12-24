@@ -6,6 +6,7 @@ import {
   type Input, type World,
 } from './sim'
 import { dist } from './geometry'
+import { rules } from './rules'
 import { rangeOf, isStrike, type MoveType, type Strike } from './weapons'
 
 export interface Intent {
@@ -24,6 +25,8 @@ export interface Defence {
   block: number
   counter: number
   reaction: number
+  /** Chance to answer a block you have been sitting behind with a kick. */
+  kickHeld?: number
 }
 export interface Brain {
   rng: number
@@ -38,12 +41,14 @@ export interface Brain {
   gap: number | null
   strafe: number
   plan: { id: number; act: 'block' | 'counter' | 'none' }
+  /** Block (by start time) it has already decided whether to kick. */
+  judged: number
 }
 
 export function makeBrain(intents: Intent[], defence: Defence, seed: number, gap: number | null = null): Brain {
   return {
     rng: seed >>> 0, intents, next: 0, current: null, pending: false, lastId: -1, busyAt: 0,
-    defence, gap, strafe: 0, plan: { id: -1, act: 'none' },
+    defence, gap, strafe: 0, plan: { id: -1, act: 'none' }, judged: -1,
   }
 }
 export const cloneBrain = (b: Brain): Brain => ({
@@ -72,7 +77,9 @@ export function think(w: World, b: Brain, i = 1): Input {
   if (me.move && me.move.id !== b.lastId) {
     b.lastId = me.move.id
     if (b.pending) {
-      b.current = b.intents[b.next++]
+      // It may have kicked instead of throwing what was planned.
+      const planned = b.intents[b.next++]
+      b.current = me.move.type === 'kick' && planned.type !== 'kick' ? null : planned
       b.pending = false
     } else if (!me.move.feinted) b.current = null
   }
@@ -121,12 +128,23 @@ export function think(w: World, b: Brain, i = 1): Input {
   const riposte = w.t <= me.riposteUntil
   const free = me.phase === 'idle' || (me.phase === 'recovery' && !!me.move) || (me.phase === 'blocked' && me.blocking)
   const reach = weaponOf(me).slash ? rangeOf(weaponOf(me), want.type, want.alt) : 900
-  const close = b.gap !== null || dist(me, them) <= reach + 25
+  const close = b.gap !== null || dist(me, them) <= reach + 8
   if (free && close && (riposte || w.t - b.busyAt >= want.delay)) {
-    press(want.type, want.alt)
+    if (kickThrough(w, b, i)) press('kick')
+    else press(want.type, want.alt)
     b.pending = true
   }
   return inp
+}
+
+/** Nobody respects a block that has been up this long. */
+const HELD_MS = 700
+function kickThrough(w: World, b: Brain, i: number): boolean {
+  const me = w.f[i], them = w.f[1 - i]
+  if (!them.blocking || w.t - them.blockSince < HELD_MS || b.judged === them.blockSince) return false
+  if (w.t < me.kickReady || dist(me, them) > rules.kickRange || !weaponOf(me).slash) return false
+  b.judged = them.blockSince
+  return random(b) < (b.defence.kickHeld ?? 0)
 }
 
 function footwork(w: World, b: Brain, inp: Input, i: number) {
@@ -137,5 +155,5 @@ function footwork(w: World, b: Brain, inp: Input, i: number) {
   if (d > want + 12) inp.forward = 1
   else if (d < want - 35) inp.forward = -1
   if (w.t % 700 < DT) b.strafe = Math.round(random(b) * 2 - 1)
-  inp.strafe = b.strafe * 0.35
+  inp.strafe = b.strafe * 0.2
 }

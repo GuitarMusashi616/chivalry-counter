@@ -34,6 +34,8 @@ Everything else is in `src/engine/rules.ts`, where each value is labelled game d
 - `src/view`: three.js scene. Weapons are drawn from the same function the hit test uses.
 - `src/session.ts`: runs a practice session. `src/main.ts`: menus, HUD and the frame loop.
 
+The on-screen layout in `src/readout.ts` follows the game's: shield and move name at the crosshair, hit marks with damage, and health and stamina at the bottom left. Blocks, ripostes and counters only protect where you look.
+
 The code avoids the word "parry", which players use for several different things. A fighter is blocking, riposting or countering, and only blocking can be kick-stunned.
 
 Not affiliated with Torn Banner Studios.

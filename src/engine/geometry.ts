@@ -107,6 +107,10 @@ export const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a))
 export const yawTo = (from: { x: number; z: number }, to: { x: number; z: number }) =>
   Math.atan2(-(to.x - from.x), -(to.z - from.z))
 export const dist = (a: { x: number; z: number }, b: { x: number; z: number }) => Math.hypot(a.x - b.x, a.z - b.z)
-/** Is `other` inside the arc `f` can protect? */
-export const inFront = (f: Body, other: { x: number; z: number }) =>
-  Math.abs(wrap(yawTo(f, other) - f.yaw)) <= rules.guardAngle * RAD
+/** Degrees between where `f` is looking and a point in the world. */
+export function aimOff(f: Body, point: V3): number {
+  const look = toWorld([0, 0, 1], f.yaw, f.pitch)
+  const d: V3 = [point[0] - f.x, point[1] - (f.crouch ? 115 : 160), point[2] - f.z]
+  const len = Math.hypot(...d) || 1
+  return Math.acos(Math.max(-1, Math.min(1, (look[0] * d[0] + look[1] * d[1] + look[2] * d[2]) / len))) / RAD
+}
