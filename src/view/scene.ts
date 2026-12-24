@@ -1,4 +1,5 @@
 import * as THREE from 'three'
+import { model } from './models'
 import { Rig } from './rig'
 import type { SimEvent, World } from '../engine/sim'
 
@@ -9,15 +10,28 @@ function groundTexture() {
   const c = document.createElement('canvas')
   c.width = c.height = 512
   const g = c.getContext('2d')!
-  g.fillStyle = '#6b6650'
-  g.fillRect(0, 0, 512, 512)
-  let s = 7
-  const rnd = () => ((s = (s * 16807) % 2147483647) / 2147483647)
-  for (let i = 0; i < 5200; i++) {
-    const r = rnd()
-    g.fillStyle = r < 0.45 ? 'rgba(74,82,48,.35)' : r < 0.8 ? 'rgba(92,78,58,.4)' : 'rgba(150,142,118,.25)'
-    const w = 2 + rnd() * 9
-    g.fillRect(rnd() * 512, rnd() * 512, w, 1 + rnd() * 4)
+  let seed = 7
+  const rnd = () => ((seed = (seed * 16807) % 2147483647) / 2147483647)
+  const pixels = g.createImageData(512, 512)
+  const noise = new Float32Array(512 * 512)
+  for (let size = 4; size <= 512; size *= 2) {
+    const field = Float32Array.from({ length: size * size }, () => (rnd() - .5) * (size === 512 ? 48 : 24))
+    const at = (x: number, y: number) => field[(y % size) * size + x % size]
+    for (let i = 0; i < noise.length; i++) {
+      const u = (i % 512) * size / 512, v = Math.floor(i / 512) * size / 512
+      const x = Math.floor(u), y = Math.floor(v)
+      const row = (j: number) => THREE.MathUtils.lerp(at(x, j), at(x + 1, j), u - x)
+      noise[i] += THREE.MathUtils.lerp(row(y), row(y + 1), v - y)
+    }
+  }
+  noise.forEach((n, i) => pixels.data.set([148 + n, 127 + n, 106 + n, 255], i * 4))
+  g.putImageData(pixels, 0, 0)
+  for (let i = 0; i < 2600; i++) {
+    const x = rnd() * 512, y = rnd() * 512, r = 1 + rnd() ** 4 * 4
+    g.fillStyle = 'rgba(55,41,34,.38)'
+    g.fillRect(x, y, r, 1.5)
+    g.fillStyle = 'rgba(246,224,197,.55)'
+    g.fillRect(x, y - 1, r, 1)
   }
   const t = new THREE.CanvasTexture(c)
   t.wrapS = t.wrapT = THREE.RepeatWrapping
@@ -34,7 +48,7 @@ export class Scene {
   you: Rig
   them: Rig
   fov = 100
-  private knives: THREE.Mesh[] = []
+  private knives: THREE.Object3D[] = []
   private sparks: { p: THREE.Points; vel: Float32Array; life: number }[] = []
   private shake = 0
   private orbit = 0
@@ -45,62 +59,70 @@ export class Scene {
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' })
     this.renderer.setPixelRatio(Math.min(devicePixelRatio, 2))
     this.renderer.shadowMap.enabled = true
+    this.renderer.shadowMap.type = THREE.PCFShadowMap
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping
     this.renderer.toneMappingExposure = 1.05
-    this.scene.background = new THREE.Color(0xb4c0c6)
-    this.scene.fog = new THREE.Fog(0xb4c0c6, 1400, 5200)
+    const sky = document.createElement('canvas')
+    sky.width = 512
+    sky.height = 256
+    const ctx = sky.getContext('2d')!
+    const gradient = ctx.createLinearGradient(0, 0, 0, 256)
+    for (const [i, color] of ['#5688b0', '#91bad7', '#e5ded2', '#715643', '#39291f'].entries())
+      gradient.addColorStop(i / 4, color)
+    ctx.fillStyle = gradient
+    ctx.fillRect(0, 0, 512, 256)
+    const env = new THREE.CanvasTexture(sky)
+    env.mapping = THREE.EquirectangularReflectionMapping
+    env.colorSpace = THREE.SRGBColorSpace
+    this.scene.background = this.scene.environment = env
+    this.scene.environmentIntensity = .86
+    this.scene.fog = new THREE.Fog(0xe5ded2, 1150, 5300)
 
-    this.scene.add(new THREE.HemisphereLight(0xdfe9f0, 0x5a5240, 1.7))
-    this.sun = new THREE.DirectionalLight(0xfff0d8, 2.6)
+    this.scene.add(new THREE.HemisphereLight(0xdfe9f0, 0x5a5240, 1.05))
+    this.sun = new THREE.DirectionalLight(0xffefd9, 3.1)
     this.sun.position.set(500, 900, 350)
     this.sun.castShadow = true
     this.sun.shadow.mapSize.set(2048, 2048)
     const cam = this.sun.shadow.camera
-    cam.left = cam.bottom = -600
-    cam.right = cam.top = 600
-    cam.far = 2200
-    this.sun.shadow.bias = -0.0006
+    cam.left = cam.bottom = -1550
+    cam.right = cam.top = 1550
+    cam.far = 4200
+    this.sun.shadow.bias = -0.00013
+    this.sun.shadow.normalBias = .7
     this.scene.add(this.sun, this.sun.target)
     this.arena()
-    this.you = new Rig({ cloth: 0x274b8f, trim: 0xe0b53a }, true)
-    this.them = new Rig({ cloth: 0xa3211d, trim: 0x17130f })
+    this.you = new Rig(0x244579, true)
+    this.them = new Rig(0x971622)
     this.scene.add(this.you.root, this.them.root)
     addEventListener('resize', () => this.resize())
     this.resize()
   }
 
   private arena() {
-    const ground = new THREE.Mesh(new THREE.CircleGeometry(6000, 64), new THREE.MeshStandardMaterial({ map: groundTexture(), roughness: 1 }))
+    const sand = groundTexture()
+    const ground = new THREE.Mesh(new THREE.CircleGeometry(6000, 64), new THREE.MeshStandardMaterial({ map: sand, bumpMap: sand, bumpScale: 1.3, roughness: 1 }))
     ground.rotation.x = -Math.PI / 2
     ground.receiveShadow = true
     this.scene.add(ground)
-    const N = 150
-    const posts = new THREE.InstancedMesh(new THREE.CylinderGeometry(13, 17, 230, 7), new THREE.MeshStandardMaterial({ color: 0x5b4632, roughness: 1 }), N)
-    const tips = new THREE.InstancedMesh(new THREE.ConeGeometry(13, 34, 7), new THREE.MeshStandardMaterial({ color: 0x8a7050, roughness: 1 }), N)
-    const m = new THREE.Matrix4()
-    for (let i = 0; i < N; i++) {
-      const a = (i / N) * Math.PI * 2
-      const h = Math.sin(i * 12.9) * 14
-      m.makeTranslation(Math.cos(a) * 1150, 100 + h, Math.sin(a) * 1150)
-      posts.setMatrixAt(i, m)
-      m.makeTranslation(Math.cos(a) * 1150, 232 + h, Math.sin(a) * 1150)
-      tips.setMatrixAt(i, m)
+    const place = (part: string, angle: number, radius: number, color?: number) => {
+      const obj = model(part, color)
+      obj.position.set(Math.sin(angle) * radius, 0, Math.cos(angle) * radius)
+      obj.rotation.y = angle + Math.PI
+      this.scene.add(obj)
+      return obj
     }
-    this.scene.add(posts, tips)
-    for (let i = 0; i < 10; i++) {
-      const a = (i / 10) * Math.PI * 2 + 0.3
-      const red = i % 2 === 0
-      const g = new THREE.Group()
-      const pole = new THREE.Mesh(new THREE.CylinderGeometry(4, 5, 520, 6), new THREE.MeshStandardMaterial({ color: 0x3c2f24 }))
-      pole.position.y = 260
-      const flag = new THREE.Mesh(new THREE.PlaneGeometry(90, 210, 1, 1), new THREE.MeshStandardMaterial({ color: red ? 0x9c2320 : 0x2b509a, side: THREE.DoubleSide, roughness: 1 }))
-      flag.position.set(0, 400, 8)
-      const bar = new THREE.Mesh(new THREE.PlaneGeometry(18, 210), new THREE.MeshStandardMaterial({ color: red ? 0x17130f : 0xe0b53a, side: THREE.DoubleSide, roughness: 1 }))
-      bar.position.set(0, 400, 9)
-      g.add(pole, flag, bar)
-      g.position.set(Math.cos(a) * 1230, 0, Math.sin(a) * 1230)
-      g.lookAt(0, 0, 0)
-      this.scene.add(g)
+    for (let i = 0; i < 16; i++) {
+      const angle = i * Math.PI / 8
+      const color = i % 4 < 2 ? 0x8c1b23 : 0x234470
+      place('rail', angle, 1240, color)
+      if (i % 2 === 0) place('standard', angle + Math.PI / 16, 1320, color)
+      if (i % 4 === 0) place('tower', angle, 2010)
+      else if (i % 4 !== 2) place('gallery', angle, 1550, color)
+    }
+    for (let i = 0; i < 60; i++) {
+      const fir = place('fir', i * 2.4, 2600 + 700 * Math.sin(i * 8.7) ** 2)
+      fir.scale.setScalar(.65 + .65 * Math.sin(i * 3.9) ** 2)
+      fir.traverse(child => { child.castShadow = false })
     }
     const hill = new THREE.MeshStandardMaterial({ color: 0x5d6a52, roughness: 1 })
     for (let i = 0; i < 9; i++) {
@@ -158,7 +180,7 @@ export class Scene {
     const [a, b] = w.f
     const mid = new THREE.Vector3((a.x + b.x) / 2, 105, (a.z + b.z) / 2)
     this.sun.target.position.copy(mid)
-    this.sun.position.set(mid.x + 500, 900, mid.z + 350)
+    this.sun.position.set(mid.x + 1350, 1900, mid.z + 900)
     const cam = this.camera
     if (mode === 'first') {
       this.shake *= Math.exp(-real * 9)
@@ -195,8 +217,7 @@ export class Scene {
 
   private projectiles(w: World) {
     while (this.knives.length < w.projectiles.length) {
-      const k = new THREE.Mesh(new THREE.BoxGeometry(3, 1.2, 26), new THREE.MeshStandardMaterial({ color: 0xdfe5e8, metalness: 0.8, roughness: 0.3 }))
-      k.castShadow = true
+      const k = model('throwing_knife')
       this.scene.add(k)
       this.knives.push(k)
     }
@@ -206,7 +227,7 @@ export class Scene {
       if (!p) return
       k.position.set(...p.pos)
       k.lookAt(p.pos[0] + p.vel[0], p.pos[1] + p.vel[1], p.pos[2] + p.vel[2])
-      k.rotateX((w.t - p.born) * 0.03)
+      k.rotateX(Math.PI / 2 + (w.t - p.born) * 0.03)
     })
   }
 
