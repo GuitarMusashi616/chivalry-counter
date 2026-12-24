@@ -1,0 +1,141 @@
+// The opponent. It plays a queue of intents (the "string") as fast as the rules
+// allow: chaining combos when unblocked, riposting when it blocks you, and
+// starting fresh otherwise. State is plain data so it can be cloned and replayed.
+import {
+  DT, attacking, canFeint, faceInput, impactEta, isLive, noInput, weaponOf,
+  type Input, type World,
+} from './sim'
+import { dist } from './geometry'
+import { rangeOf, isStrike, type MoveType, type Strike } from './weapons'
+
+export interface Intent {
+  type: MoveType
+  heavy?: boolean
+  alt?: boolean
+  /** Switch to this during the windup, or cancel outright. */
+  feintTo?: Strike | 'kick' | 'jab' | 'cancel'
+  /** Looks away (above 0) to land late, or into the swing (below 0) to land early. */
+  drag?: number
+  /** Pause before this attack. 0 chains as fast as the rules allow. */
+  delay: number
+}
+export interface Defence {
+  /** Chances, 0..1, rolled once per attack the opponent sees. */
+  block: number
+  counter: number
+  reaction: number
+}
+export interface Brain {
+  rng: number
+  intents: Intent[]
+  next: number
+  current: Intent | null
+  pending: boolean
+  lastId: number
+  busyAt: number
+  defence: Defence
+  /** Preferred distance; null means just inside its own reach. */
+  gap: number | null
+  strafe: number
+  plan: { id: number; act: 'block' | 'counter' | 'none' }
+}
+
+export function makeBrain(intents: Intent[], defence: Defence, seed: number, gap: number | null = null): Brain {
+  return {
+    rng: seed >>> 0, intents, next: 0, current: null, pending: false, lastId: -1, busyAt: 0,
+    defence, gap, strafe: 0, plan: { id: -1, act: 'none' },
+  }
+}
+export const cloneBrain = (b: Brain): Brain => ({
+  ...b, defence: { ...b.defence }, plan: { ...b.plan }, current: b.current && { ...b.current },
+})
+
+/** mulberry32 over state held by the caller. */
+export function random(s: { rng: number }): number {
+  s.rng = (s.rng + 0x6d2b79f5) >>> 0
+  let t = s.rng
+  t = Math.imul(t ^ (t >>> 15), t | 1)
+  t ^= t + Math.imul(t ^ (t >>> 7), t | 61)
+  return ((t ^ (t >>> 14)) >>> 0) / 4294967296
+}
+export const pick = <T>(s: { rng: number }, xs: readonly T[]): T => xs[Math.floor(random(s) * xs.length)]
+
+export const finished = (w: World, b: Brain) =>
+  b.next >= b.intents.length && !b.pending && !attacking(w.f[1]) && !w.projectiles.some((p) => p.owner === 1)
+
+export function think(w: World, b: Brain, i = 1): Input {
+  const me = w.f[i], them = w.f[1 - i]
+  const inp = noInput()
+  const press = (cmd: MoveType | 'feint', alt = false) => inp.presses.push({ cmd, alt })
+
+  // Notice when a queued press turned into a real attack.
+  if (me.move && me.move.id !== b.lastId) {
+    b.lastId = me.move.id
+    if (b.pending) {
+      b.current = b.intents[b.next++]
+      b.pending = false
+    } else if (!me.move.feinted) b.current = null
+  }
+
+  // Drags and accels start late in the windup, once the swing looks normal.
+  const drag = attacking(me) && b.current?.drag && me.move!.type === b.current.type &&
+    (me.phase === 'release' || (me.phase === 'windup' && me.t > me.dur * 0.4)) ? b.current.drag : 0
+  const yawBias = me.move?.type === 'slash' ? -drag * 0.95 * (me.move.alt ? -1 : 1) : 0
+  const pitch = me.move?.type === 'overhead' ? drag * 0.42 : 0
+  inp.dyaw = faceInput(me, them, yawBias, drag ? 340 : attacking(me) ? 200 : 420)
+  inp.dpitch = (pitch - me.pitch) * (drag ? 0.12 : 0.05)
+  footwork(w, b, inp, i)
+
+  if (attacking(me)) {
+    b.busyAt = w.t
+    const c = b.current
+    if (c) {
+      inp.hold = !!c.heavy && me.move!.type === c.type
+      if (c.feintTo && canFeint(me) && me.phase === 'windup' && me.t >= me.dur * 0.35) {
+        press(c.feintTo === 'cancel' ? 'feint' : c.feintTo, c.alt)
+      }
+    }
+    return inp
+  }
+
+  // Defend against what it has had time to see.
+  if (isLive(them)) {
+    const m = them.move!
+    if (b.plan.id !== m.id) {
+      const roll = random(b)
+      const d = b.defence
+      // Someone already behind a block tends to stay there when the attack changes,
+      // and only sometimes recognises a kick in time to let go.
+      if (me.blocking && m.feinted) b.plan = { id: m.id, act: m.type !== 'kick' || roll < 0.75 ? 'block' : 'none' }
+      else b.plan = { id: m.id, act: m.type === 'kick' ? 'none' : roll < d.counter && isStrike(m.type) ? 'counter' : roll < d.counter + d.block ? 'block' : 'none' }
+    }
+    if (b.plan.act !== 'none' && (me.blocking || w.t - m.startedAt >= b.defence.reaction)) {
+      inp.block = true
+      if (b.plan.act === 'counter' && me.blocking && impactEta(them, me) <= 260) press(m.type)
+      return inp
+    }
+  }
+
+  const want = b.intents[b.next]
+  if (!want) return inp
+  const riposte = w.t <= me.riposteUntil
+  const free = me.phase === 'idle' || (me.phase === 'recovery' && !!me.move) || (me.phase === 'blocked' && me.blocking)
+  const reach = weaponOf(me).slash ? rangeOf(weaponOf(me), want.type, want.alt) : 900
+  const close = b.gap !== null || dist(me, them) <= reach + 25
+  if (free && close && (riposte || w.t - b.busyAt >= want.delay)) {
+    press(want.type, want.alt)
+    b.pending = true
+  }
+  return inp
+}
+
+function footwork(w: World, b: Brain, inp: Input, i: number) {
+  const me = w.f[i], them = w.f[1 - i]
+  const d = dist(me, them)
+  const wpn = weaponOf(me)
+  const want = b.gap ?? (wpn.slash ? rangeOf(wpn, 'slash') - 15 : 450)
+  if (d > want + 12) inp.forward = 1
+  else if (d < want - 35) inp.forward = -1
+  if (w.t % 700 < DT) b.strafe = Math.round(random(b) * 2 - 1)
+  inp.strafe = b.strafe * 0.35
+}

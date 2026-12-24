@@ -1,0 +1,311 @@
+// Runs one practice session: Drill, Decide or Spar. Knows nothing about the DOM.
+import { DT, faceInput, isLive, makeWorld, noInput, step, weaponOf, attacking, type Input, type Phase, type Press, type SimEvent, type World } from './engine/sim'
+import { finished, makeBrain, random, think, type Brain, type Intent } from './engine/brain'
+import { decisionKey, optionsFor, rank, runPlan, situationOf, type Plan, type PlanId, type PlanState, type Ranked, type Situation } from './engine/coach'
+import { Tracker, type Exchange } from './engine/tracker'
+import type { Drill, Style } from './engine/drills'
+import { isStrike, MELEE_IDS } from './engine/weapons'
+
+export interface Seg { phase: Phase | 'blocking'; from: number; to: number; guard: boolean; label: string }
+export interface Mark { t: number; who: number; label: string; kind: 'press' | 'good' | 'bad' }
+
+/** Compresses the fight into the coloured bars shown in reviews and lessons. */
+export class Recorder {
+  lanes: [Seg[], Seg[]] = [[], []]
+  marks: Mark[] = []
+  push(w: World, events: SimEvent[]) {
+    w.f.forEach((f, i) => {
+      const lane = this.lanes[i]
+      const phase = f.blocking ? 'blocking' : f.phase
+      const label = f.move ? (f.move.heavy ? 'heavy ' : '') + f.move.type : ''
+      const last = lane.at(-1)
+      if (last && last.phase === phase && last.guard === !!f.guard && last.label === label) last.to = w.t
+      else lane.push({ phase, from: last?.to ?? w.t, to: w.t, guard: !!f.guard, label })
+    })
+    for (const e of events) {
+      if (e.k === 'hit') this.marks.push({ t: e.t, who: 1 - e.who, label: 'hit', kind: 'bad' })
+      else if (e.k === 'blocked') this.marks.push({ t: e.t, who: 1 - e.who, label: 'blocked', kind: 'good' })
+      else if (e.k === 'countered') this.marks.push({ t: e.t, who: 1 - e.who, label: 'countered', kind: 'good' })
+      else if (e.k === 'guarded') this.marks.push({ t: e.t, who: 1 - e.who, label: 'protected', kind: 'good' })
+    }
+  }
+}
+
+export type Mode = 'drill' | 'decide' | 'spar'
+export interface Options {
+  mode: Mode
+  drill: Drill
+  style: Style
+  loadout: string[]
+  enemyWeapon: string
+  length: number
+  speed: number
+  /** Drill: raise speed, then string length, as you succeed. */
+  adapt: boolean
+  hints: 'always' | 'fade' | 'off'
+  /** Decide: seconds allowed per decision; 0 is unlimited. */
+  limit: number
+  autoFace: boolean
+}
+export type Grade = 'best' | 'fine' | 'poor'
+export interface Decision {
+  situation: Situation
+  chosen: Plan | null
+  grade: Grade
+  ranked: Ranked[]
+  ms: number
+}
+export type State = 'fighting' | 'frozen' | 'feedback' | 'review'
+
+export interface Live {
+  input: Omit<Input, 'presses' | 'hold'>
+  /** Is the button for this attack still down? */
+  holding: (type: string) => boolean
+}
+
+const MASTER = 5
+
+export class Session {
+  world!: World
+  brain!: Brain
+  tracker!: Tracker
+  rec!: Recorder
+  state: State = 'fighting'
+  speed: number
+  length: number
+  streak = 0
+  best = 0
+  reps = 0
+  passes = 0
+  passed = false
+  mastered = false
+  hint: Ranked | null = null
+  choices: Plan[] = []
+  situation: Situation = 'neutral'
+  decisions: Decision[] = []
+  /** Set when speed or length just changed, for the review screen. */
+  progress = ''
+  score = { you: 0, them: 0 }
+  settled: Exchange[] = []
+  private intents: Intent[] = []
+  private rng = { rng: (Math.random() * 2 ** 31) | 0 }
+  private seed = 1
+  private presses: Press[] = []
+  private lastPress = ''
+  private acc = 0
+  private quiet = 0
+  private wait = 0
+  private lastKey = ''
+  private frozenFor = 0
+  private ranked: Ranked[] = []
+  private plan: { id: PlanId; st: PlanState } | null = null
+
+  constructor(public o: Options) {
+    this.speed = o.speed
+    this.length = o.length
+    this.start(false)
+  }
+
+  get drill() { return this.o.drill }
+  get auto() { return this.o.mode === 'decide' }
+
+  start(same: boolean) {
+    const { o } = this
+    if (!same) {
+      this.seed = (random(this.rng) * 2 ** 31) | 0
+      const r = { rng: this.seed }
+      this.intents = o.mode === 'spar' ? Array.from({ length: 6 }, (_, i) => ({ ...o.style.next(r), ...(i === 0 && { delay: 900 }) })) : o.drill.build(r, this.length)
+    }
+    const knives = o.mode !== 'spar' && o.drill.knives
+    const foe = o.enemyWeapon === 'random' ? MELEE_IDS[this.seed % MELEE_IDS.length] : o.enemyWeapon
+    const mine = knives && o.loadout.includes('throwing_knife')
+      ? ['throwing_knife', ...o.loadout.filter((x) => x !== 'throwing_knife')] : o.loadout
+    const gap = o.mode === 'spar' ? null : o.drill.gap ?? null
+    this.world = makeWorld([...mine], [knives ? 'throwing_knife' : foe], gap ?? 260)
+    if (o.mode !== 'spar') this.world.f.forEach((f) => { f.hp = 100000; f.ammo = 99 })
+    this.brain = makeBrain([...this.intents], o.mode === 'spar' ? o.style.defence : o.drill.defence, this.seed, gap)
+    this.tracker = new Tracker()
+    this.rec = new Recorder()
+    this.state = 'fighting'
+    this.decisions = []
+    this.presses = []
+    this.hint = null
+    this.settled = []
+    this.plan = null
+    this.quiet = this.acc = 0
+    this.lastKey = ''
+    this.progress = ''
+  }
+
+  press(p: Press, label: string) {
+    if (this.state !== 'fighting' || this.auto) return
+    this.presses.push(p)
+    this.lastPress = p.cmd
+    this.tracker.press(this.world.t, label)
+    this.rec.marks.push({ t: this.world.t, who: 0, label, kind: 'press' })
+  }
+
+  /** Advance by real milliseconds. Returns what happened, for sound and effects. */
+  update(realMs: number, live: Live): SimEvent[] {
+    if (this.state === 'frozen') {
+      this.frozenFor += realMs
+      if (this.o.limit && this.frozenFor > this.o.limit * 1000) this.choose(null)
+      return []
+    }
+    if (this.state === 'feedback') {
+      this.wait -= realMs
+      if (this.wait <= 0) this.state = 'fighting'
+      return []
+    }
+    if (this.state === 'review') {
+      this.wait -= realMs
+      if (this.passed && this.wait <= 0) this.start(false)
+      return []
+    }
+
+    this.acc += Math.min(realMs, 60) * (this.auto ? 0.6 : this.speed)
+    const ticks = Math.floor(this.acc / DT)
+    this.acc -= ticks * DT
+    const all: SimEvent[] = []
+    for (let n = 0; n < ticks && this.state === 'fighting'; n++) all.push(...this.tick(live, ticks))
+    return all
+  }
+
+  private tick(live: Live, ticks: number): SimEvent[] {
+    const { world: w } = this
+    const me = w.f[0]
+    let inp: Input
+    if (this.auto) {
+      inp = this.plan ? runPlan(w, this.plan.id, this.plan.st, 0, false) : { ...noInput(), dyaw: faceInput(me, w.f[1]) }
+    } else {
+      const held = me.move && isStrike(me.move.type) ? live.holding(me.move.type) : live.holding(this.lastPress)
+      inp = { ...live.input, dyaw: live.input.dyaw / ticks, dpitch: live.input.dpitch / ticks, hold: held, presses: this.presses }
+      this.presses = []
+      if (this.o.autoFace) inp.dyaw = faceInput(me, w.f[1])
+    }
+    const events = step(w, [inp, think(w, this.brain)])
+    this.rec.push(w, events)
+    const settled = this.tracker.feed(events)
+    if (settled.length) this.settled = settled
+    if (this.o.mode === 'spar') this.sparUpkeep()
+
+    const key = decisionKey(w, this.drill.id === 'feintkick' && this.auto)
+    if (key && key !== this.lastKey) {
+      this.lastKey = key
+      if (this.auto) this.freeze()
+      else this.updateHint()
+    } else if (!key && this.hint && !isLive(w.f[1]) && w.t > me.riposteUntil && !attacking(me)) this.hint = null
+
+    if (this.o.mode !== 'spar' && this.drill.done?.(this.tracker.s, this.length)) this.brain.next = this.brain.intents.length
+    if (this.o.mode !== 'spar' && finished(w, this.brain)) {
+      this.quiet += DT
+      const busy = attacking(me) || w.projectiles.length > 0 || w.f[1].phase === 'stunned'
+      if (this.quiet > (busy ? 2600 : 900)) this.finish()
+    } else this.quiet = 0
+    return events
+  }
+
+  private sparUpkeep() {
+    const { world: w, brain: b } = this
+    if (b.next > b.intents.length - 4) b.intents.push(this.o.style.next(b))
+    if (this.rec.marks.length > 400) this.rec = new Recorder()
+    if (w.f[0].hp > 0 && w.f[1].hp > 0) return
+    this.passed = w.f[1].hp <= 0
+    if (this.passed) this.score.you++
+    else this.score.them++
+    this.state = 'review'
+    this.wait = 1e9
+  }
+
+  // ---- Drill ----
+
+  showAids() {
+    return this.o.hints === 'always' || (this.o.hints === 'fade' && this.speed < 0.8)
+  }
+  private updateHint() {
+    this.situation = situationOf(this.world)
+    this.hint = this.showAids() && this.o.mode !== 'decide' ? rank(this.world, this.brain)[0] : null
+  }
+
+  private finish() {
+    this.reps++
+    this.state = 'review'
+    this.hint = null
+    const s = this.tracker.s
+    this.passed = this.auto ? this.decisions.every((d) => d.grade !== 'poor') : this.drill.passed(s)
+    this.wait = this.passed ? 1900 : 1e9
+    if (this.passed) {
+      this.passes++
+      this.streak++
+      this.best = Math.max(this.best, this.streak)
+    } else this.streak = 0
+    if (this.auto || !this.o.adapt) return
+    if (this.passed && this.speed >= 1 && this.streak >= MASTER) this.mastered = true
+    if (!this.passed) {
+      const slower = Math.max(0.3, round(this.speed - 0.05))
+      if (slower !== this.speed) this.progress = `Slowing to ${pct(slower)}`
+      this.speed = slower
+    } else if (this.speed < 1.1) {
+      this.speed = round(this.speed + 0.05)
+      this.progress = `Speeding up to ${pct(this.speed)}`
+    } else if (this.length < 8) {
+      this.length++
+      this.speed = 0.85
+      this.progress = `Now ${this.length} attacks in a row, at ${pct(this.speed)}`
+    }
+  }
+
+  // ---- Decide ----
+
+  private freeze() {
+    this.state = 'frozen'
+    this.frozenFor = 0
+    this.situation = situationOf(this.world)
+    this.ranked = rank(this.world, this.brain)
+    this.choices = optionsFor(this.world)
+  }
+
+  /** Turns the real controls into a plan, so Decide trains the same keys you fight with. */
+  planFor(cmd: Press['cmd'] | 'block', blocking: boolean, back: boolean, side: boolean): PlanId | null {
+    const mine = this.world.f[0].move
+    if (cmd === 'block') return 'block'
+    if (cmd === 'dodge') return side && !back ? 'dodgeSide' : 'dodgeBack'
+    if (cmd === 'feint') return this.situation === 'theyBlock' ? 'cancel' : null
+    if (cmd === 'jab' || cmd === 'kick') return cmd
+    if (cmd === 'swap' || cmd === 'special' || cmd === 'throw' || !isStrike(cmd)) return null
+    if (this.situation === 'theyBlock') return mine?.type === cmd ? 'continue' : `feint:${cmd}`
+    const already = attacking(this.world.f[0])
+    // Thrown weapons can be countered with anything, and thrown knives have only one attack.
+    const only = (kind: string) => this.choices.filter((c) => c.id.startsWith(kind))
+    const pickOne = (kind: 'counter' | 'attack') => (only(kind).length === 1 ? only(kind)[0].id : (`${kind}:${cmd}` as PlanId))
+    return pickOne(this.situation === 'incoming' && (blocking || already) ? 'counter' : 'attack')
+  }
+
+  choose(id: PlanId | null) {
+    if (this.state !== 'frozen') return
+    let ranked = this.ranked
+    if (id && !ranked.some((r) => r.plan.id === id)) {
+      const label = id.startsWith('attack:') ? `Swing ${id.slice(7)} without blocking` : id === 'dodgeSide' ? 'Dodge sideways' : id
+      ranked = [...ranked, ...rank(this.world, this.brain, [{ id, label }])].sort((a, b) => b.score - a.score)
+    }
+    const mine = ranked.find((r) => r.plan.id === id)
+    const gap = mine ? ranked[0].score - mine.score : 999
+    const grade: Grade = gap <= 10 ? 'best' : gap <= 45 && mine!.score > -20 ? 'fine' : 'poor'
+    this.decisions.push({ situation: this.situation, chosen: mine?.plan ?? null, grade, ranked, ms: this.frozenFor })
+    this.plan = id ? { id, st: { acted: false, at: 0 } } : null
+    if (id) this.rec.marks.push({ t: this.world.t, who: 0, label: mine!.plan.label, kind: 'press' })
+    this.state = 'feedback'
+    this.wait = grade === 'best' ? 650 : 1e9
+  }
+
+  /** Skip feedback, or move on from a review. */
+  proceed(same = false) {
+    if (this.state === 'feedback') this.wait = 0
+    else if (this.state === 'review') this.start(same)
+  }
+
+  enemyName() { return weaponOf(this.world.f[1]).name }
+}
+
+const round = (x: number) => Math.round(x * 100) / 100
+export const pct = (x: number) => `${Math.round(x * 100)}%`

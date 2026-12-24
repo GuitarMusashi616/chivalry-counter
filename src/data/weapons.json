@@ -1,0 +1,821 @@
+{
+ "commit": "e0922ef8d01d2a3f5a6caad9296510e6b907dcc1",
+ "weapons": {
+  "short_sword": {
+   "id": "short_sword",
+   "name": "Short Sword",
+   "damageType": "Cut",
+   "twoHanded": false,
+   "slash": {
+    "range": 175,
+    "altRange": 178,
+    "light": {
+     "holding": 350,
+     "windup": 125,
+     "release": 400,
+     "recovery": 650,
+     "combo": 225,
+     "riposte": 125,
+     "thwack": 800,
+     "damage": 35,
+     "staminaDamage": 10.5,
+     "staminaCost": 0
+    },
+    "heavy": {
+     "holding": 350,
+     "windup": 325,
+     "release": 420,
+     "recovery": 750,
+     "combo": 225,
+     "riposte": 325,
+     "thwack": 1000,
+     "damage": 50,
+     "staminaDamage": 15,
+     "staminaCost": 0
+    }
+   },
+   "overhead": {
+    "range": 170,
+    "altRange": 176,
+    "light": {
+     "holding": 350,
+     "windup": 125,
+     "release": 400,
+     "recovery": 650,
+     "combo": 225,
+     "riposte": 125,
+     "thwack": 800,
+     "damage": 40,
+     "staminaDamage": 12,
+     "staminaCost": 0
+    },
+    "heavy": {
+     "holding": 350,
+     "windup": 325,
+     "release": 450,
+     "recovery": 750,
+     "combo": 225,
+     "riposte": 325,
+     "thwack": 1000,
+     "damage": 55,
+     "staminaDamage": 16.5,
+     "staminaCost": 0
+    }
+   },
+   "stab": {
+    "range": 195,
+    "altRange": 201,
+    "light": {
+     "holding": 350,
+     "windup": 225,
+     "release": 300,
+     "recovery": 650,
+     "combo": 225,
+     "riposte": 225,
+     "thwack": 800,
+     "damage": 40,
+     "staminaDamage": 12,
+     "staminaCost": 0
+    },
+    "heavy": {
+     "holding": 350,
+     "windup": 450,
+     "release": 300,
+     "recovery": 750,
+     "combo": 225,
+     "riposte": 450,
+     "thwack": 1000,
+     "damage": 55,
+     "staminaDamage": 16.5,
+     "staminaCost": 0
+    }
+   },
+   "special": {
+    "holding": 350,
+    "windup": 800,
+    "release": 350,
+    "recovery": 900,
+    "combo": 200,
+    "riposte": 900,
+    "thwack": 350,
+    "damage": 65,
+    "staminaDamage": 19.5,
+    "staminaCost": 22.5
+   },
+   "throw": {
+    "holding": 400,
+    "windup": 550,
+    "release": 400,
+    "recovery": 550,
+    "combo": 150,
+    "riposte": 550,
+    "thwack": 400,
+    "damage": 30,
+    "staminaDamage": 9,
+    "staminaCost": 17.5
+   }
+  },
+  "longsword": {
+   "id": "longsword",
+   "name": "Longsword",
+   "damageType": "Cut",
+   "twoHanded": true,
+   "slash": {
+    "range": 196,
+    "altRange": 191,
+    "light": {
+     "holding": 350,
+     "windup": 225,
+     "release": 475,
+     "recovery": 800,
+     "combo": 150,
+     "riposte": 225,
+     "thwack": 900,
+     "damage": 40,
+     "staminaDamage": 12,
+     "staminaCost": 0
+    },
+    "heavy": {
+     "holding": 350,
+     "windup": 475,
+     "release": 500,
+     "recovery": 950,
+     "combo": 150,
+     "riposte": 475,
+     "thwack": 950,
+     "damage": 60,
+     "staminaDamage": 18,
+     "staminaCost": 0
+    }
+   },
+   "overhead": {
+    "range": 186,
+    "altRange": 200,
+    "light": {
+     "holding": 350,
+     "windup": 200,
+     "release": 450,
+     "recovery": 800,
+     "combo": 150,
+     "riposte": 200,
+     "thwack": 900,
+     "damage": 50,
+     "staminaDamage": 15,
+     "staminaCost": 0
+    },
+    "heavy": {
+     "holding": 350,
+     "windup": 450,
+     "release": 450,
+     "recovery": 950,
+     "combo": 150,
+     "riposte": 450,
+     "thwack": 950,
+     "damage": 70,
+     "staminaDamage": 21,
+     "staminaCost": 0
+    }
+   },
+   "stab": {
+    "range": 206,
+    "altRange": 209,
+    "light": {
+     "holding": 350,
+     "windup": 275,
+     "release": 400,
+     "recovery": 800,
+     "combo": 200,
+     "riposte": 275,
+     "thwack": 1000,
+     "damage": 55,
+     "staminaDamage": 16.5,
+     "staminaCost": 0
+    },
+    "heavy": {
+     "holding": 350,
+     "windup": 500,
+     "release": 400,
+     "recovery": 950,
+     "combo": 200,
+     "riposte": 500,
+     "thwack": 1200,
+     "damage": 65,
+     "staminaDamage": 19.5,
+     "staminaCost": 0
+    }
+   },
+   "special": {
+    "holding": 350,
+    "windup": 850,
+    "release": 450,
+    "recovery": 1200,
+    "combo": 200,
+    "riposte": 950,
+    "thwack": 450,
+    "damage": 80,
+    "staminaDamage": 24,
+    "staminaCost": 22.5
+   },
+   "throw": {
+    "holding": 400,
+    "windup": 550,
+    "release": 450,
+    "recovery": 550,
+    "combo": 150,
+    "riposte": 550,
+    "thwack": 450,
+    "damage": 50,
+    "staminaDamage": 15,
+    "staminaCost": 17.5
+   }
+  },
+  "heavy_mace": {
+   "id": "heavy_mace",
+   "name": "Heavy Mace",
+   "damageType": "Blunt",
+   "twoHanded": true,
+   "slash": {
+    "range": 206,
+    "altRange": 205,
+    "light": {
+     "holding": 350,
+     "windup": 285,
+     "release": 550,
+     "recovery": 950,
+     "combo": 225,
+     "riposte": 250,
+     "thwack": 900,
+     "damage": 40,
+     "staminaDamage": 15,
+     "staminaCost": 0
+    },
+    "heavy": {
+     "holding": 350,
+     "windup": 500,
+     "release": 600,
+     "recovery": 1100,
+     "combo": 225,
+     "riposte": 500,
+     "thwack": 1100,
+     "damage": 60,
+     "staminaDamage": 22.5,
+     "staminaCost": 0
+    }
+   },
+   "overhead": {
+    "range": 198,
+    "altRange": 191,
+    "light": {
+     "holding": 350,
+     "windup": 300,
+     "release": 550,
+     "recovery": 950,
+     "combo": 225,
+     "riposte": 250,
+     "thwack": 900,
+     "damage": 50,
+     "staminaDamage": 18.75,
+     "staminaCost": 0
+    },
+    "heavy": {
+     "holding": 350,
+     "windup": 550,
+     "release": 575,
+     "recovery": 1100,
+     "combo": 225,
+     "riposte": 500,
+     "thwack": 1100,
+     "damage": 70,
+     "staminaDamage": 26.25,
+     "staminaCost": 0
+    }
+   },
+   "stab": {
+    "range": 197,
+    "altRange": 194,
+    "light": {
+     "holding": 350,
+     "windup": 300,
+     "release": 350,
+     "recovery": 950,
+     "combo": 225,
+     "riposte": 250,
+     "thwack": 900,
+     "damage": 40,
+     "staminaDamage": 15,
+     "staminaCost": 0
+    },
+    "heavy": {
+     "holding": 350,
+     "windup": 550,
+     "release": 350,
+     "recovery": 1100,
+     "combo": 225,
+     "riposte": 500,
+     "thwack": 1100,
+     "damage": 60,
+     "staminaDamage": 22.5,
+     "staminaCost": 0
+    }
+   },
+   "special": {
+    "holding": 350,
+    "windup": 1000,
+    "release": 500,
+    "recovery": 1300,
+    "combo": 200,
+    "riposte": 1100,
+    "thwack": 500,
+    "damage": 80,
+    "staminaDamage": 30,
+    "staminaCost": 22.5
+   },
+   "throw": {
+    "holding": 400,
+    "windup": 650,
+    "release": 500,
+    "recovery": 550,
+    "combo": 150,
+    "riposte": 650,
+    "thwack": 500,
+    "damage": 40,
+    "staminaDamage": 15,
+    "staminaCost": 17.5
+   }
+  },
+  "mace": {
+   "id": "mace",
+   "name": "Mace",
+   "damageType": "Blunt",
+   "twoHanded": false,
+   "slash": {
+    "range": 170,
+    "altRange": 175,
+    "light": {
+     "holding": 350,
+     "windup": 150,
+     "release": 475,
+     "recovery": 750,
+     "combo": 250,
+     "riposte": 150,
+     "thwack": 1050,
+     "damage": 40,
+     "staminaDamage": 15,
+     "staminaCost": 0
+    },
+    "heavy": {
+     "holding": 350,
+     "windup": 400,
+     "release": 475,
+     "recovery": 900,
+     "combo": 250,
+     "riposte": 400,
+     "thwack": 1250,
+     "damage": 55,
+     "staminaDamage": 20.625,
+     "staminaCost": 0
+    }
+   },
+   "overhead": {
+    "range": 163,
+    "altRange": 173,
+    "light": {
+     "holding": 350,
+     "windup": 150,
+     "release": 450,
+     "recovery": 800,
+     "combo": 250,
+     "riposte": 150,
+     "thwack": 1050,
+     "damage": 40,
+     "staminaDamage": 15,
+     "staminaCost": 0
+    },
+    "heavy": {
+     "holding": 350,
+     "windup": 400,
+     "release": 475,
+     "recovery": 950,
+     "combo": 250,
+     "riposte": 400,
+     "thwack": 1250,
+     "damage": 60,
+     "staminaDamage": 22.5,
+     "staminaCost": 0
+    }
+   },
+   "stab": {
+    "range": 191,
+    "altRange": 197,
+    "light": {
+     "holding": 350,
+     "windup": 175,
+     "release": 300,
+     "recovery": 800,
+     "combo": 250,
+     "riposte": 175,
+     "thwack": 1050,
+     "damage": 35,
+     "staminaDamage": 13.125,
+     "staminaCost": 0
+    },
+    "heavy": {
+     "holding": 350,
+     "windup": 425,
+     "release": 300,
+     "recovery": 950,
+     "combo": 250,
+     "riposte": 425,
+     "thwack": 1250,
+     "damage": 45,
+     "staminaDamage": 16.875,
+     "staminaCost": 0
+    }
+   },
+   "special": {
+    "holding": 350,
+    "windup": 850,
+    "release": 450,
+    "recovery": 950,
+    "combo": 200,
+    "riposte": 950,
+    "thwack": 450,
+    "damage": 65,
+    "staminaDamage": 24.375,
+    "staminaCost": 22.5
+   },
+   "throw": {
+    "holding": 400,
+    "windup": 600,
+    "release": 400,
+    "recovery": 550,
+    "combo": 150,
+    "riposte": 600,
+    "thwack": 400,
+    "damage": 25,
+    "staminaDamage": 9.375,
+    "staminaCost": 17.5
+   }
+  },
+  "messer": {
+   "id": "messer",
+   "name": "Messer",
+   "damageType": "Cut",
+   "twoHanded": true,
+   "slash": {
+    "range": 206,
+    "altRange": 201,
+    "light": {
+     "holding": 350,
+     "windup": 325,
+     "release": 525,
+     "recovery": 950,
+     "combo": 175,
+     "riposte": 250,
+     "thwack": 750,
+     "damage": 55,
+     "staminaDamage": 16.5,
+     "staminaCost": 0
+    },
+    "heavy": {
+     "holding": 350,
+     "windup": 525,
+     "release": 550,
+     "recovery": 1100,
+     "combo": 175,
+     "riposte": 500,
+     "thwack": 950,
+     "damage": 70,
+     "staminaDamage": 21,
+     "staminaCost": 0
+    }
+   },
+   "overhead": {
+    "range": 199,
+    "altRange": 210,
+    "light": {
+     "holding": 350,
+     "windup": 325,
+     "release": 500,
+     "recovery": 950,
+     "combo": 175,
+     "riposte": 250,
+     "thwack": 750,
+     "damage": 70,
+     "staminaDamage": 21,
+     "staminaCost": 0
+    },
+    "heavy": {
+     "holding": 350,
+     "windup": 525,
+     "release": 550,
+     "recovery": 1100,
+     "combo": 175,
+     "riposte": 500,
+     "thwack": 950,
+     "damage": 80,
+     "staminaDamage": 24,
+     "staminaCost": 0
+    }
+   },
+   "stab": {
+    "range": 217,
+    "altRange": 219,
+    "light": {
+     "holding": 350,
+     "windup": 300,
+     "release": 425,
+     "recovery": 950,
+     "combo": 200,
+     "riposte": 250,
+     "thwack": 1100,
+     "damage": 40,
+     "staminaDamage": 12,
+     "staminaCost": 0
+    },
+    "heavy": {
+     "holding": 350,
+     "windup": 525,
+     "release": 425,
+     "recovery": 1100,
+     "combo": 200,
+     "riposte": 500,
+     "thwack": 1300,
+     "damage": 55,
+     "staminaDamage": 16.5,
+     "staminaCost": 0
+    }
+   },
+   "special": {
+    "holding": 350,
+    "windup": 900,
+    "release": 450,
+    "recovery": 1300,
+    "combo": 200,
+    "riposte": 1000,
+    "thwack": 450,
+    "damage": 90,
+    "staminaDamage": 27,
+    "staminaCost": 22.5
+   },
+   "throw": {
+    "holding": 400,
+    "windup": 600,
+    "release": 450,
+    "recovery": 550,
+    "combo": 150,
+    "riposte": 600,
+    "thwack": 450,
+    "damage": 50,
+    "staminaDamage": 15,
+    "staminaCost": 17.5
+   }
+  },
+  "executioners_axe": {
+   "id": "executioners_axe",
+   "name": "Executioners Axe",
+   "damageType": "Chop",
+   "twoHanded": true,
+   "slash": {
+    "range": 220,
+    "altRange": 218,
+    "light": {
+     "holding": 350,
+     "windup": 326,
+     "release": 600,
+     "recovery": 1100,
+     "combo": 225,
+     "riposte": 250,
+     "thwack": 1000,
+     "damage": 45,
+     "staminaDamage": 14.850000000000001,
+     "staminaCost": 0
+    },
+    "heavy": {
+     "holding": 350,
+     "windup": 600,
+     "release": 650,
+     "recovery": 1250,
+     "combo": 225,
+     "riposte": 500,
+     "thwack": 1200,
+     "damage": 70,
+     "staminaDamage": 23.1,
+     "staminaCost": 0
+    }
+   },
+   "overhead": {
+    "range": 204,
+    "altRange": 204,
+    "light": {
+     "holding": 350,
+     "windup": 325,
+     "release": 550,
+     "recovery": 1100,
+     "combo": 225,
+     "riposte": 250,
+     "thwack": 1000,
+     "damage": 60,
+     "staminaDamage": 19.8,
+     "staminaCost": 0
+    },
+    "heavy": {
+     "holding": 350,
+     "windup": 600,
+     "release": 575,
+     "recovery": 1250,
+     "combo": 225,
+     "riposte": 500,
+     "thwack": 1200,
+     "damage": 70,
+     "staminaDamage": 23.1,
+     "staminaCost": 0
+    }
+   },
+   "stab": {
+    "range": 210,
+    "altRange": 207,
+    "light": {
+     "holding": 350,
+     "windup": 350,
+     "release": 400,
+     "recovery": 1100,
+     "combo": 225,
+     "riposte": 250,
+     "thwack": 1000,
+     "damage": 30,
+     "staminaDamage": 9.9,
+     "staminaCost": 0
+    },
+    "heavy": {
+     "holding": 350,
+     "windup": 600,
+     "release": 400,
+     "recovery": 1250,
+     "combo": 225,
+     "riposte": 500,
+     "thwack": 1200,
+     "damage": 50,
+     "staminaDamage": 16.5,
+     "staminaCost": 0
+    }
+   },
+   "special": {
+    "holding": 350,
+    "windup": 1100,
+    "release": 500,
+    "recovery": 1350,
+    "combo": 200,
+    "riposte": 1100,
+    "thwack": 500,
+    "damage": 80,
+    "staminaDamage": 26.400000000000002,
+    "staminaCost": 22.5
+   },
+   "throw": {
+    "holding": 400,
+    "windup": 550,
+    "release": 500,
+    "recovery": 550,
+    "combo": 150,
+    "riposte": 550,
+    "thwack": 500,
+    "damage": 70,
+    "staminaDamage": 23.1,
+    "staminaCost": 17.5
+   }
+  },
+  "dane_axe": {
+   "id": "dane_axe",
+   "name": "Dane Axe",
+   "damageType": "Chop",
+   "twoHanded": true,
+   "slash": {
+    "range": 190,
+    "altRange": 188,
+    "light": {
+     "holding": 350,
+     "windup": 275,
+     "release": 500,
+     "recovery": 800,
+     "combo": 175,
+     "riposte": 275,
+     "thwack": 900,
+     "damage": 50,
+     "staminaDamage": 16.5,
+     "staminaCost": 0
+    },
+    "heavy": {
+     "holding": 350,
+     "windup": 525,
+     "release": 550,
+     "recovery": 950,
+     "combo": 175,
+     "riposte": 525,
+     "thwack": 1100,
+     "damage": 70,
+     "staminaDamage": 23.1,
+     "staminaCost": 0
+    }
+   },
+   "overhead": {
+    "range": 182,
+    "altRange": 174,
+    "light": {
+     "holding": 350,
+     "windup": 250,
+     "release": 475,
+     "recovery": 800,
+     "combo": 175,
+     "riposte": 250,
+     "thwack": 900,
+     "damage": 60,
+     "staminaDamage": 19.8,
+     "staminaCost": 0
+    },
+    "heavy": {
+     "holding": 350,
+     "windup": 500,
+     "release": 500,
+     "recovery": 950,
+     "combo": 175,
+     "riposte": 500,
+     "thwack": 1100,
+     "damage": 80,
+     "staminaDamage": 26.400000000000002,
+     "staminaCost": 0
+    }
+   },
+   "stab": {
+    "range": 179,
+    "altRange": 176,
+    "light": {
+     "holding": 350,
+     "windup": 300,
+     "release": 400,
+     "recovery": 800,
+     "combo": 200,
+     "riposte": 300,
+     "thwack": 900,
+     "damage": 40,
+     "staminaDamage": 13.200000000000001,
+     "staminaCost": 0
+    },
+    "heavy": {
+     "holding": 350,
+     "windup": 550,
+     "release": 400,
+     "recovery": 950,
+     "combo": 200,
+     "riposte": 550,
+     "thwack": 1100,
+     "damage": 60,
+     "staminaDamage": 19.8,
+     "staminaCost": 0
+    }
+   },
+   "special": {
+    "holding": 350,
+    "windup": 850,
+    "release": 500,
+    "recovery": 1000,
+    "combo": 200,
+    "riposte": 950,
+    "thwack": 500,
+    "damage": 85,
+    "staminaDamage": 28.05,
+    "staminaCost": 22.5
+   },
+   "throw": {
+    "holding": 400,
+    "windup": 450,
+    "release": 570,
+    "recovery": 550,
+    "combo": 150,
+    "riposte": 450,
+    "thwack": 570,
+    "damage": 80,
+    "staminaDamage": 26.400000000000002,
+    "staminaCost": 17.5
+   }
+  },
+  "throwing_knife": {
+   "id": "throwing_knife",
+   "name": "Throwing Knife",
+   "damageType": "Cut",
+   "twoHanded": false,
+   "throw": {
+    "holding": 400,
+    "windup": 400,
+    "release": 350,
+    "recovery": 300,
+    "combo": 150,
+    "riposte": 400,
+    "thwack": 350,
+    "damage": 40,
+    "staminaDamage": 0,
+    "staminaCost": 10
+   }
+  }
+ }
+}

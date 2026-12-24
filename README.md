@@ -2,4 +2,38 @@
 
 # Chivalry counter
 
-Created in [T3 Code](https://t3.codes).
+A browser trainer for Chivalry 2 melee: counters, ripostes, feints, kicks, jabs, dodges and throwing knives, against strings of attacks.
+
+**[Play it in your browser](https://guitarmusashi616.github.io/chivalry-counter/)** (Chrome or Edge, with a mouse)
+
+To run it locally:
+
+```sh
+npm install
+npm run dev     # then open the printed address in Chrome or Edge
+npm test
+npm run build
+```
+
+## Modes
+
+- **Learn**: each mechanic as a short exchange you can scrub through.
+- **Drill**: strings of 1 to 8 attacks in real time. Speeds up, then lengthens, as you pass.
+- **Decide**: the same strings, frozen at every choice, with your answer graded.
+- **Spar**: full bouts against four kinds of opponent.
+
+## Where the numbers come from
+
+Attack timings, damage and reach are the game's own, via [Chiv2-Community/chivalry2-weapons](https://github.com/Chiv2-Community/chivalry2-weapons) (GPL-3.0, [license text](src/data/LICENSE)). `scripts/import-weapons.mjs` pins the commit; bump it after a patch and run `npm run import-weapons`.
+
+Everything else is in `src/engine/rules.ts`, where each value is labelled game data, wiki, player, video or estimate. Settings > Calibration shows and edits them.
+
+## Layout
+
+- `src/engine`: the simulation, opponent, coach, drills and lessons. Deterministic, with no rendering.
+- `src/view`: three.js scene. Weapons are drawn from the same function the hit test uses.
+- `src/session.ts`: runs a practice session. `src/main.ts`: menus, HUD and the frame loop.
+
+The code avoids the word "parry", which players use for several different things. A fighter is blocking, riposting or countering, and only blocking can be kick-stunned.
+
+Not affiliated with Torn Banner Studios.
