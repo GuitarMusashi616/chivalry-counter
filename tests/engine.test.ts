@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { DT, cloneWorld, faceInput, impactEta, makeWorld, noInput, step, type Input, type SimEvent, type World } from '../src/engine/sim'
+import { DT, cloneWorld, faceInput, impactEta, isLive, makeWorld, noInput, step, type Input, type SimEvent, type World } from '../src/engine/sim'
 import { LOADOUTS, MELEE_IDS, STRIKES, WEAPONS, timingOf, rangeOf, type Strike } from '../src/engine/weapons'
 import { finished, makeBrain, think, type Defence, type Intent } from '../src/engine/brain'
 import { LESSONS, record } from '../src/engine/lessons'
@@ -449,6 +449,58 @@ describe('the opponent', () => {
   })
 })
 
+describe('exchanges', () => {
+  /** You counter everything; how do they answer your counters? */
+  const answers = (style: (typeof STYLES)[number]) => {
+    const n = { countered: 0, blocked: 0, hit: 0, riposte: 0 }
+    let longest = 0, chain = 0
+    for (let seed = 1; seed <= 12; seed++) {
+      const w = makeWorld(['longsword'], ['longsword'], 200)
+      w.f[0].hp = w.f[1].hp = 1e6
+      const r = { rng: seed * 99 }
+      const brain = makeBrain(Array.from({ length: 40 }, () => style.next(r)), style.defence, seed)
+      let id: PlanId = 'block', st: PlanState = { acted: false, at: 0 }, seen = -1
+      for (let t = 0; t < 30000; t += DT) {
+        const m = w.f[1].move
+        if (m && isLive(w.f[1]) && m.id !== seen && w.t - m.startedAt > 200) {
+          seen = m.id
+          id = STRIKES.includes(m.type as Strike) ? `counter:${m.type as Strike}` : 'dodgeBack'
+          st = { acted: false, at: 0 }
+        }
+        for (const e of step(w, [runPlan(w, id, st), think(w, brain)])) {
+          if (e.k === 'start' && e.who === 1 && e.move.origin === 'riposte') n.riposte++
+          if (!('move' in e) || e.who !== 0 || e.move.origin !== 'counter') continue
+          if (e.k === 'countered' || e.k === 'blocked' || e.k === 'hit') n[e.k]++
+          if (e.k === 'countered') longest = Math.max(longest, ++chain)
+          if (e.k === 'hit') chain = 0
+        }
+      }
+    }
+    return { ...n, longest, total: n.countered + n.blocked + n.hit }
+  }
+  it.each(STYLES.map((s) => [s.id, s] as const))('%s counters your counters, ripostes, and sometimes slips', (_, s) => {
+    const n = answers(s)
+    expect(n.countered / n.total).toBeGreaterThan(0.12)
+    expect(n.riposte).toBeGreaterThan(n.blocked * 0.6)
+    expect(n.hit / n.total).toBeGreaterThan(0.05)
+    expect(n.hit / n.total).toBeLessThan(0.35)
+  })
+  it('a duellist can trade several counters in a row', () => expect(answers(STYLES.find((s) => s.id === 'counter')!).longest).toBeGreaterThan(3))
+})
+
+describe('sidestepping', () => {
+  it.each(['longsword', 'dane_axe', 'short_sword', 'messer'])('either side beats an overhead from a %s', (id) => {
+    for (const plan of ['dodgeLeft', 'dodgeRight'] as const) for (const heavy of [false, true]) {
+      const w = makeWorld(['longsword'], [id], 190)
+      const brain = makeBrain([{ type: 'overhead', heavy, delay: 0 }], { block: 0, counter: 0, reaction: 250 }, 3)
+      const st: PlanState = { acted: false, at: 0 }
+      const log: SimEvent[] = []
+      for (let t = 0; t < 2500; t += DT) log.push(...step(w, [w.f[1].move ? runPlan(w, plan, st) : noInput(), think(w, brain)]))
+      expect(has(log, 'whiff', 1), `${plan} ${heavy}`).toBe(true)
+    }
+  })
+})
+
 describe('session', () => {
   const opts = (o: Partial<Options> = {}): Options => ({
     mode: 'drill', drill: DRILLS[0], style: null as never, loadout: LOADOUTS[0], enemyWeapon: 'longsword', enemyClass: 'knight',
@@ -523,9 +575,20 @@ describe('session', () => {
     }
     return asked
   }
+  it('a sideways dodge goes the way you hold, and a tapped block needs no button', () => {
+    const s = new Session(opts({ mode: 'decide' }))
+    for (let t = 0; t < 8000 && s.state === 'fighting'; t += DT) s.update(DT, live())
+    expect(s.planFor('dodge', false, false, -1)).toBe('dodgeLeft')
+    expect(s.planFor('dodge', false, false, 1)).toBe('dodgeRight')
+    expect(s.planFor('dodge', false, true, 0)).toBe('dodgeBack')
+    expect(s.choices.map((c) => c.id)).toEqual(expect.arrayContaining(['dodgeLeft', 'dodgeRight', 'dodgeBack']))
+    const { type } = s.world.f[1].move!
+    s.choose('block', true)
+    expect(has(run(s, 1500), type === 'kick' ? 'hit' : 'blocked', 1)).toBe(true)
+  })
   it('Decide gives you a turn after their attacks, with the option to wait', () => {
     for (let i = 0; i < 12; i++) {
-      const s = new Session(opts({ mode: 'decide' }))
+      const s = new Session(opts({ mode: 'decide', drill: DRILLS[2] }))
       let offered = 0
       const asked = decide(s, (s) => {
         if (s.situation === 'incoming') return `counter:${s.world.f[1].move!.type as Strike}`

@@ -13,7 +13,7 @@ import { dist } from './geometry'
 export type Situation = 'incoming' | 'riposte' | 'initiative' | 'opening' | 'theyBlock' | 'neutral'
 export type PlanId =
   | 'block' | `counter:${Swing}` | `attack:${Swing}` | 'jab' | 'kick' | 'special' | 'duck' | 'matrix' | 'jump'
-  | 'dodgeBack' | 'dodgeSide' | 'stepBack' | 'continue' | 'cancel' | 'wait' | 'knife' | `feint:${Swing}`
+  | 'dodgeBack' | 'dodgeLeft' | 'dodgeRight' | 'stepBack' | 'continue' | 'cancel' | 'wait' | 'knife' | `feint:${Swing}`
 /** Heavies are plans of their own: same key, held down. */
 export type Swing = Strike | `${Strike}:heavy`
 export const SWINGS: Swing[] = STRIKES.flatMap((s): Swing[] => [s, `${s}:heavy`])
@@ -70,11 +70,13 @@ export function decisionKey(w: World, allowNeutral = false): string | null {
 }
 
 const cap = (s: string) => s[0].toUpperCase() + s.slice(1)
+const SIDESTEPS: Plan[] = [{ id: 'dodgeLeft', label: 'Dodge left' }, { id: 'dodgeRight', label: 'Dodge right' }]
+const DODGES: Plan[] = [...SIDESTEPS, { id: 'dodgeBack', label: 'Dodge back' }]
 
 export function plansFor(s: Situation): Plan[] {
   const counters: Plan[] = SWINGS.map((x) => ({ id: `counter:${x}`, label: `Counter with ${swingName(x)}` }))
   const attacks = (verb: string): Plan[] => SWINGS.map((x) => ({ id: `attack:${x}`, label: `${verb} ${swingName(x)}` }))
-  const dodge: Plan[] = [{ id: 'dodgeBack', label: 'Dodge back' }]
+  const dodge = DODGES
   const block: Plan = { id: 'block', label: 'Block' }
   const jab: Plan = { id: 'jab', label: 'Jab' }
   const kick: Plan = { id: 'kick', label: 'Kick' }
@@ -165,10 +167,11 @@ export function runPlan(w: World, id: PlanId, st: PlanState, me = 0, guardAfter 
       else st.acted = true
       break
     case 'dodgeBack':
-    case 'dodgeSide':
+    case 'dodgeLeft':
+    case 'dodgeRight':
       if (impactEta(e, f) <= 330 || !isLive(e)) {
         if (verb === 'dodgeBack') inp.forward = -1
-        else inp.strafe = 1
+        else inp.strafe = verb === 'dodgeLeft' ? -1 : 1
         act('dodge')
       }
       break
@@ -192,7 +195,8 @@ function playOut(start: World, brain: Brain, id: PlanId): Outcome {
   let tempo = 0
   let refeintAt = -1
   let follow: Strike | null = null
-  const evading = ['stepBack', 'dodgeBack', 'dodgeSide', 'duck', 'matrix', 'jump'].includes(id)
+  const sidestep = id === 'dodgeLeft' || id === 'dodgeRight'
+  const evading = ['stepBack', 'dodgeBack', 'dodgeLeft', 'dodgeRight', 'duck', 'matrix', 'jump'].includes(id)
   for (let t = 0; t < 1700; t += DT) {
     // If they feint, you follow once you have had time to see it.
     const type = w.f[1].move?.type
@@ -209,7 +213,10 @@ function playOut(start: World, brain: Brain, id: PlanId): Outcome {
     if (follow) inp.presses.push({ cmd: follow })
     follow = null
     // So is making them miss: you get the chance to hit them while they recover.
-    if (evading && notes.has('evaded') && !punished && w.f[0].phase === 'idle' && w.f[1].phase === 'recovery') {
+    // Having stepped off the line, you need not wait for the swing to finish going past.
+    const past = sidestep && st.acted && isLive(w.f[1]) && w.f[1].phase === 'release' && impactEta(w.f[1], w.f[0]) === 0
+    if (sidestep && punished && attacking(w.f[0])) inp.forward = 1
+    if (evading && (past || (notes.has('evaded') && w.f[1].phase === 'recovery')) && !punished && w.f[0].phase === 'idle') {
       if (dist(w.f[0], w.f[1]) > rangeOf(weaponOf(w.f[0]), 'slash') - 10) inp.forward = 1
       else { inp.presses.push({ cmd: fastestStrike(weaponOf(w.f[0])) }); punished = true }
     }
@@ -297,12 +304,12 @@ export function optionsFor(w: World): Plan[] {
     // Nothing to match here: a counter needs a weapon attack.
     const swing: Plan[] = SWINGS.map((x) => ({ id: `attack:${x}`, label: `Swing a${x === 'overhead' ? 'n' : ''} ${swingName(x)}` }))
     const block: Plan = { id: 'block', label: 'Block' }
-    return [...swing, block, { id: 'stepBack', label: 'Step back' }, { id: 'dodgeBack', label: 'Dodge back' }, { id: 'dodgeSide', label: 'Dodge sideways' }, { id: 'jump', label: 'Jump' }, { id: 'jab', label: 'Jab' }, { id: 'kick', label: 'Kick' }]
+    return [...swing, block, { id: 'stepBack', label: 'Step back' }, ...DODGES, { id: 'jump', label: 'Jump' }, { id: 'jab', label: 'Jab' }, { id: 'kick', label: 'Kick' }]
   }
   if (thrown) {
     plans = plans.filter((p) => p.id === 'block' || p.id === 'counter:slash')
       .map((p) => (p.id === 'block' ? p : { ...p, label: 'Counter with any attack' }))
-    plans.push({ id: 'dodgeSide', label: 'Dodge sideways' })
+    plans.push(...SIDESTEPS)
   }
   const s = situationOf(w)
   // Q and F mean something else at a run.
@@ -327,7 +334,7 @@ export function gradeOf(ranked: Ranked[], id: PlanId | null): Grade {
 export function rankWith(w: World, brain: Brain, id: PlanId | null, ranked = rank(w, brain)): Ranked[] {
   if (!id || ranked.some((r) => r.plan.id === id)) return ranked
   const [verb, ...rest] = id.split(':')
-  const names: Partial<Record<string, string>> = { dodgeSide: 'Dodge sideways', dodgeBack: 'Dodge back', stepBack: 'Step back', duck: 'Crouch', matrix: 'Matrix (crouch back)', jump: 'Jump', wait: 'Wait', block: 'Block', special: 'Special', kick: 'Kick', jab: 'Jab', knife: 'Throw a knife' }
+  const names: Partial<Record<string, string>> = { dodgeLeft: 'Dodge left', dodgeRight: 'Dodge right', dodgeBack: 'Dodge back', stepBack: 'Step back', duck: 'Crouch', matrix: 'Matrix (crouch back)', jump: 'Jump', wait: 'Wait', block: 'Block', special: 'Special', kick: 'Kick', jab: 'Jab', knife: 'Throw a knife' }
   const label = verb === 'attack' ? `Swing ${swingName(rest.join(':') as Swing)} without blocking` : verb === 'counter' ? `Counter with ${swingName(rest.join(':') as Swing)}` : names[verb] ?? id
   return [...ranked, ...rank(w, brain, [{ id, label }])].sort((a, b) => b.score - a.score)
 }
@@ -384,7 +391,7 @@ function explain(w: World, plan: Plan, n: Set<string>, stay: number): string {
   if (n.has('jabbed') && !n.has('gotHit')) return 'Lands before their swing comes out and stops it.'
   if (n.has('gotHit')) return 'Too slow: their attack lands first.'
   if (verb === 'stepBack') return 'The swing falls short, and you are free to punish it.'
-  if (verb === 'dodgeSide') return 'Moves you off the line, but costs stamina.'
+  if (verb === 'dodgeLeft' || verb === 'dodgeRight') return theirs === 'overhead' ? 'An overhead comes down one line, and this takes you off it. Costs stamina, but you stay close enough to punish.' : 'Moves you off the line, but costs stamina.'
   if (verb.startsWith('dodge')) return 'Gets you out of reach, but costs stamina and gives up your turn.'
   if (n.has('landed') && hasInitiative(w, 0) && isStrike(type as Strike)) return heavy ? 'More damage, and the initiative covers the extra time.' : 'You have the initiative, so this lands before anything they start.'
   if (n.has('landed')) return 'Lands while they are still recovering.'

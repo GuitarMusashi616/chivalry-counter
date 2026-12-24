@@ -36,18 +36,18 @@ const count = (s: Summary, ...rs: string[]) => s.exchanges.filter((x) => x.resul
 export const DRILLS: Drill[] = [
   {
     id: 'counter', name: 'Read and counter',
-    blurb: 'Slashes, overheads and stabs in random order. Raise block as they swing, read the type, answer with the same one. Sit behind it and they will kick.',
+    blurb: 'Slashes, overheads and stabs in random order. Raise block as they swing, read the type, answer with the same one. They may counter your counter, so be ready to go again. Sit behind it and they will kick.',
     goal: 'Counter at least half the string and take no hits',
     build: (r, n) => times(n, (i) => strike(r, beat(r, i))),
-    defence: passive,
+    defence: { ...passive, rally: 0.45 },
     passed: (s) => unhurt(s) && count(s, 'countered') * 2 >= s.exchanges.length,
   },
   {
     id: 'riposte', name: 'Riposte war',
-    blurb: 'They block your riposte and riposte straight back. Keep trading until the string runs out.',
+    blurb: 'They block or counter your riposte and come straight back. Keep trading until the string runs out.',
     goal: 'Riposte at least twice (once on short strings) and take no hits',
     build: (r, n) => times(n, (i) => strike(r, i === 0 ? 700 : 100)),
-    defence: { block: 1, counter: 0, reaction: 200, kickHeld: 0.6 },
+    defence: { block: 0.8, counter: 0.2, rally: 0.4, reaction: 200, kickHeld: 0.6 },
     passed: (s) => unhurt(s) && s.ripostes >= Math.min(2, s.exchanges.length),
   },
   {
@@ -116,7 +116,7 @@ export const DRILLS: Drill[] = [
     blurb: 'Feints, heavies, kicks, chained swings, blocks and counters. This is the real fight.',
     goal: 'Take no hits and land at least one',
     build: (r, n) => times(n, (i) => mixed(r, beat(r, i))),
-    defence: { block: 0.4, counter: 0.2, reaction: 230, kickHeld: 0.7 },
+    defence: { block: 0.4, counter: 0.3, rally: 0.55, reaction: 230, kickHeld: 0.7 },
     passed: (s) => unhurt(s) && s.hits >= 1,
   },
 ]
@@ -139,8 +139,8 @@ export interface Style {
   next: (r: Rng) => Intent
 }
 export const STYLES: Style[] = [
-  { id: 'aggressive', name: 'Aggressor', blurb: 'Rarely defends, never stops swinging.', defence: { block: 0.2, counter: 0.05, reaction: 260, kickHeld: 0.5, guardFollow: 0.4 }, next: (r) => mixed(r, pick(r, [0, 0, 100]), 0.15, 0.35, 0.05) },
-  { id: 'feinter', name: 'Trickster', blurb: 'Most attacks are not what they look like.', defence: { block: 0.5, counter: 0.1, reaction: 230, kickHeld: 0.7 }, next: (r) => mixed(r, pick(r, [0, 200, 500]), 0.65, 0.1, 0.1) },
-  { id: 'turtle', name: 'Turtle', blurb: 'Blocks nearly everything and ripostes. Bring kicks.', defence: { block: 0.9, counter: 0, reaction: 180, kickHeld: 0.5, holdKick: 0.8 }, next: (r) => mixed(r, pick(r, [900, 1500]), 0.1, 0.2, 0.1) },
-  { id: 'counter', name: 'Duellist', blurb: 'Counters your attack type. Feint to beat it.', defence: { block: 0.3, counter: 0.55, reaction: 210, kickHeld: 0.7 }, next: (r) => mixed(r, pick(r, [200, 500, 900]), 0.35, 0.2, 0.1) },
+  { id: 'aggressive', name: 'Aggressor', blurb: 'Never stops swinging, and counters yours to keep going.', defence: { block: 0.2, counter: 0.25, rally: 0.5, reaction: 240, kickHeld: 0.5, guardFollow: 0.4 }, next: (r) => mixed(r, pick(r, [0, 0, 100]), 0.15, 0.35, 0.05) },
+  { id: 'feinter', name: 'Trickster', blurb: 'Most attacks are not what they look like.', defence: { block: 0.35, counter: 0.3, rally: 0.55, reaction: 230, kickHeld: 0.7 }, next: (r) => mixed(r, pick(r, [0, 200, 500]), 0.65, 0.1, 0.1) },
+  { id: 'turtle', name: 'Turtle', blurb: 'Blocks most things and ripostes, with the odd counter. Bring kicks.', defence: { block: 0.75, counter: 0.15, rally: 0.25, reaction: 180, kickHeld: 0.5, holdKick: 0.8 }, next: (r) => mixed(r, pick(r, [900, 1500]), 0.1, 0.2, 0.1) },
+  { id: 'counter', name: 'Duellist', blurb: 'Counters your attacks, your ripostes and your counters. Feint to beat it.', defence: { block: 0.3, counter: 0.55, rally: 0.72, reaction: 210, kickHeld: 0.7 }, next: (r) => mixed(r, pick(r, [200, 500, 900]), 0.35, 0.2, 0.1) },
 ]
