@@ -21,22 +21,60 @@ import type { Exchange } from './engine/tracker'
 import { drawTimeline, legendHtml } from './timeline'
 import { Readout, foeAction, moveName, shield } from './readout'
 
+import { Devices, touch } from './devices'
+import { Room, createSeal } from './net/room'
+import { cleanCode, isCode, newCode } from './net/seal'
+import type { Loadout } from './engine/weapons'
+
 loadRules()
 const $ = <T extends HTMLElement>(sel: string, root: ParentNode = document) => root.querySelector<T>(sel)!
 const menu = $('#menu'), hud = $('#hud'), canvas = $<HTMLCanvasElement>('#view')
 const scene = new Scene(canvas)
 const controls = new Controls()
+const devices = new Devices(controls, delta => {
+  if (!session) return
+  const f = session.world.f[0], n = f.loadout.length
+  controls.onAction(('slot' + (1 + (f.slot + delta + n) % n)) as Action)
+})
+let room: Room | undefined
+let attempt = 0
+function leaveRoom(reason = '') {
+  attempt++
+  room?.close()
+  room = undefined
+  if (session) quit()
+  else renderMenu()
+  if (prefs.tab === 'online') $('#status').textContent = reason
+}
+
+async function connect(host: boolean) {
+  const code = host ? newCode() : cleanCode($<HTMLInputElement>('#code').value)
+  const status = $('#status')
+  if (!isCode(code)) {
+    status.textContent = 'Enter a six-character room code.'
+    return
+  }
+  const id = ++attempt
+  $('#lobby').innerHTML = `<h2>Room <mark>${code}</mark></h2><button class="quiet" data-act="leave">Cancel</button>`
+  try {
+    const seal = await createSeal(code)
+    if (id !== attempt) return
+    room = new Room(host, seal, prefs.loadout, begin, leaveRoom, text => status.textContent = text)
+  } catch (err) {
+    if (id === attempt) leaveRoom(String(err))
+  }
+}
 
 // ---------- Saved preferences ----------
 
 const prefs = {
-  tab: 'learn' as Tab, lesson: 'phases', drill: 'counter', style: 'aggressive', loadout: 'officer', enemy: 'longsword', enemyClass: 'knight' as ClassId | 'random', pauseReview: false,
+  tab: 'learn' as Tab, lesson: 'phases', drill: 'counter', style: 'aggressive', loadout: 'officer', enemy: 'longsword', enemyClass: 'knight' as ClassId | 'random', pauseReview: touch,
   length: 3, speed: 0.5, sparSpeed: 0.8, adapt: true, hints: 'fade' as Options['hints'], limit: 0, autoFace: false,
   names: 'always' as 'always' | 'decide' | 'off',
   view: 'third' as 'first' | 'third', dpi: 800, cm360: 30, invert: false, fov: 100, volume: 0.5, hitboxes: false,
   mastered: [] as string[], best: {} as Record<string, number>,
 }
-type Tab = 'learn' | 'drill' | 'decide' | 'spar' | 'armory' | 'settings'
+type Tab = 'learn' | 'drill' | 'decide' | 'spar' | 'online' | 'armory' | 'settings'
 try {
   Object.assign(prefs, JSON.parse(localStorage.getItem('cc.prefs') ?? '{}'))
 } catch { /* storage unavailable */ }
@@ -60,7 +98,7 @@ let readout = new Readout()
 /** Set while the browser is switching to or from fullscreen, which can briefly drop the mouse. */
 let starting = false
 
-const key = (a: Action) => `<kbd>${keyName(controls.binds[a])}</kbd>`
+const key = (a: Action) => `<kbd>${touch ? ACTION_NAMES[a] : keyName(controls.binds[a])}</kbd>`
 const kbd = (s: string) => `<kbd>${s}</kbd>`
 
 /** Which real keys perform a plan. */
@@ -83,9 +121,10 @@ function keysFor(id: PlanId): string {
 
 // ---------- Menu ----------
 
-const TABS: [Tab, string][] = [['learn', 'Learn'], ['drill', 'Drill'], ['decide', 'Decide'], ['spar', 'Spar'], ['armory', 'Armory'], ['settings', 'Settings']]
+const TABS: [Tab, string][] = [['learn', 'Learn'], ['drill', 'Drill'], ['decide', 'Decide'], ['spar', 'Spar'], ['online', '1v1'], ['armory', 'Armory'], ['settings', 'Settings']]
 
 function renderMenu() {
+  menu.classList.toggle('learning', prefs.tab === 'learn')
   menu.classList.toggle('armory', prefs.tab === 'armory')
   menu.innerHTML = `
     <div class="brand"><h1>Chivalry counter</h1></div>
@@ -117,14 +156,15 @@ function classNote() {
   const c = CLASSES[prefs.enemyClass]
   return `${c.name}: ${c.hp} health, ${c.stamina} stamina, ${pct(c.speed)} speed. Axes do ${pc(c.chop)} damage to them, maces ${pc(c.blunt)}.`
 }
-const gear = () =>
+const myGear = () =>
   `<label class="field" style="grid-column:1/-1">Your class<select data-pref="loadout">
     ${CLASS_IDS.map(group =>
       `<optgroup label="${CLASSES[group].name}">${LOADOUTS.filter(l => l.cls === group).map(l =>
         `<option value="${l.id}" ${l.id === prefs.loadout ? 'selected' : ''}>${CLASSES[group].name} · ${l.name}</option>`
       ).join('')}</optgroup>`
     ).join('')}
-  </select></label>` +
+  </select></label>`
+const gear = () => myGear() +
   select('enemyClass', 'Their class', [['random', 'Random each time'], ...CLASS_IDS.map((id): [string, string] => [id, CLASSES[id].name])]) +
   `<p class="classnote" id="classnote">${classNote()}</p>` +
   select('enemy', 'Their weapon', [['random', 'Random each time'], ...MELEE_IDS.map((id): [string, string] => [id, WEAPONS[id].name])]) +
@@ -140,6 +180,12 @@ function drillList() {
 
 function page(): string {
   switch (prefs.tab) {
+    case 'online':
+      return `<h2>Online duel</h2><p>Choose your class, then host a private room or enter a friend's code. The duel starts when both players connect.</p>
+        <div id="lobby">${myGear()}<button class="go" data-act="host">Host room</button>
+        <label class="field">Room code<input id="code" maxlength="7" autocomplete="off" autocapitalize="characters" placeholder="ABC123"></label>
+        <button class="quiet" data-act="join">Join room</button></div>
+        <p id="status" role="status"></p><p class="lead">Uses public test servers. Direct connections can reveal your IP to your opponent. The host's combat rules apply. Opening the menu leaves the duel running.</p>`
     case 'armory': return ''
     case 'learn':
       return `<div class="lesson" id="lesson"></div><ul class="rows">${LESSONS.map((l) => `<li><button data-lesson="${l.id}" aria-current="${prefs.lesson === l.id}"><b>${l.title}</b></button></li>`).join('')}</ul>`
@@ -173,6 +219,11 @@ function page(): string {
 function settingsPage() {
   const src = { game: 'Game data', wiki: 'Wiki', player: 'You', video: 'Footage', estimate: 'Estimate' }
   return `
+    <h2>Controller</h2>
+    <p>Left stick moves, right stick looks. Hold L3 for alternate attacks. Tap R3 to jab or hold to crouch.</p>
+    <p>RT/R2 slashes, LT/L2 blocks. LB/L1 swings overhead, RB/R1 stabs. Press both bumpers to throw. Hold an attack for a heavy.</p>
+    <p>A/× dodges or continues, B/○ kicks, X/□ cancels, Y/△ attacks with special. D-pad left/right cycles weapons, down throws a knife, up waits in Decide. View or touchpad changes camera. Menu pauses.</p>
+    <h2>Touch</h2><p>Move with the left stick. Drag open space or slide on an attack to aim. Hold Block and tap a matching attack to counter. Hold an attack for a heavy. Rotate to landscape for more space.</p>
     <h2>Mouse and display</h2>
     <div class="fields">
       <label class="field">Mouse DPI<input type="number" data-pref="dpi" min="100" max="32000" value="${prefs.dpi}"></label>
@@ -199,7 +250,7 @@ function settingsPage() {
 }
 
 function foot() {
-  if (prefs.tab === 'learn' || prefs.tab === 'settings' || prefs.tab === 'armory') return ''
+  if (prefs.tab === 'online' || prefs.tab === 'learn' || prefs.tab === 'settings' || prefs.tab === 'armory') return ''
   return `<div class="foot"><button class="go" data-act="start">Start</button><button class="quiet" data-act="fullscreen">Fullscreen</button><p>${controls.binds.crouch === 'ControlLeft' ? 'In a window, crouching while walking forward is Ctrl+W, which closes the tab. The browser will ask first. Fullscreen in Chrome or Edge avoids it, or rebind crouch in Settings.' : `Esc pauses, and ${keyName(controls.binds.camera)} switches between first and third person.`}</p></div>`
 }
 
@@ -208,7 +259,9 @@ menu.addEventListener('click', (e) => {
   if (!b) return
   const d = b.dataset
   unlockAudio()
-  if (d.tab) { prefs.tab = d.tab as Tab; save(); renderMenu(); $(`[data-tab="${d.tab}"]`).focus() }
+  if (d.act === 'host' || d.act === 'join') return void connect(d.act === 'host')
+  if (d.act === 'leave') return leaveRoom()
+  if (d.tab) { attempt++; room?.close(); room = undefined; prefs.tab = d.tab as Tab; save(); renderMenu(); $(`[data-tab="${d.tab}"]`).focus() }
   else if (d.lesson) { prefs.lesson = d.lesson; save(); openLesson(d.lesson); $('.page').scrollTop = 0 }
   else if (d.drill || d.style) {
     if (d.drill) prefs.drill = d.drill
@@ -302,21 +355,25 @@ function openLesson(id: string) {
 
 // ---------- Playing ----------
 
-async function begin() {
-  const mode = prefs.tab as Mode
+function begin(opponent?: Loadout) {
+  guestTime = 0
+  const mode = opponent ? 'spar' : prefs.tab as Mode
   const kit = LOADOUTS.find(l => l.id === prefs.loadout) ?? LOADOUTS[0]
   session = new Session({
-    mode, drill: DRILLS.find((d) => d.id === prefs.drill) ?? DRILLS[0], style: STYLES.find((s) => s.id === prefs.style) ?? STYLES[0],
+    mode, opponent, drill: DRILLS.find((d) => d.id === prefs.drill) ?? DRILLS[0], style: STYLES.find((s) => s.id === prefs.style) ?? STYLES[0],
     loadout: kit, enemyWeapon: prefs.enemy, enemyClass: prefs.enemyClass,
-    length: prefs.length, speed: mode === 'spar' ? prefs.sparSpeed : prefs.speed, adapt: prefs.adapt, hints: prefs.hints, limit: Number(prefs.limit), autoFace: prefs.autoFace,
+    length: prefs.length, speed: opponent ? 1 : mode === 'spar' ? prefs.sparSpeed : prefs.speed, adapt: prefs.adapt, hints: opponent ? 'off' : prefs.hints, limit: Number(prefs.limit), autoFace: !opponent && prefs.autoFace,
     pauseReview: mode === 'decide' && prefs.pauseReview,
   })
   menu.hidden = true
   hud.hidden = false
   sheetKey = ''
+  hud.dataset.state = 'fighting'
   buildHud()
   readout = new Readout()
-  await resume()
+  devices.mount(hud, session.auto)
+  void resume()
+  return session
 }
 async function fullscreen() {
   starting = true
@@ -330,26 +387,33 @@ async function resume() {
   $('.paused', hud)?.remove()
   controls.active = true
   controls.held.clear()
+  controls.dx = controls.dy = 0
   canvas.focus()
-  await lockPointer(canvas)
+  if (!touch && !room) await lockPointer(canvas)
 }
 let pausedAt = 0
 function pause() {
   if (!session || paused) return
   paused = true
   pausedAt = performance.now()
+  devices.reset()
+  controls.held.clear()
   controls.active = false
   document.exitPointerLock?.()
   const el = document.createElement('div')
   el.className = 'paused'
-  el.innerHTML = `<div><h2>Paused</h2><p>${session.o.mode === 'spar' ? session.o.style.name : session.drill.name}. ${session.o.mode === 'drill' ? session.drill.goal + '.' : ''}</p>
+  el.innerHTML = `<div><h2>${room ? 'Duel still running' : 'Paused'}</h2><p>${room ? 'Online duel' : session.o.mode === 'spar' ? session.o.style.name : session.drill.name}. ${session.o.mode === 'drill' ? session.drill.goal + '.' : ''}</p>
     <div class="controls"><button class="go" data-hud="resume">Resume</button><button class="quiet" data-hud="fullscreen">Fullscreen</button><button class="quiet" data-hud="quit">Back to menu</button></div></div>`
   hud.append(el)
   $<HTMLElement>('[data-hud="resume"]', el).focus()
 }
 function quit() {
+  room?.close()
+  room = undefined
   session = null
   paused = false
+  devices.reset()
+  controls.held.clear()
   controls.active = false
   document.exitPointerLock?.()
   if (document.fullscreenElement) void document.exitFullscreen()
@@ -360,9 +424,11 @@ function quit() {
 }
 hud.addEventListener('click', (e) => {
   const act = (e.target as HTMLElement).closest<HTMLElement>('[data-hud]')?.dataset.hud
-  if (act === 'quit') quit()
+  if (act === 'next') controls.onKey('Space')
+  else if (act === 'retry') controls.onKey('Enter')
+  else if (act === 'quit') quit()
   else if (act === 'fullscreen') void fullscreen()
-  else if (act === 'resume' || (e.target as HTMLElement).classList.contains('paused')) void resume()
+  else if (act === 'resume' || (!touch && (e.target as HTMLElement).classList.contains('paused'))) void resume()
 })
 document.addEventListener('pointerlockchange', () => { if (!document.pointerLockElement && session && !paused && !starting) pause() })
 addEventListener('blur', () => { if (session && !starting) pause() })
@@ -374,6 +440,11 @@ controls.onKey = (code) => {
   if (code === 'Escape') { if (!paused) pause(); else if (performance.now() - pausedAt > 300) void resume(); return true }
   if (paused) return false
   if (session.state === 'feedback' || session.state === 'review') {
+    if (room && (code === 'Space' || code === 'Enter')) {
+      room.ready = true
+      sheetKey = ''
+      return true
+    }
     if (code === 'Space') { session.proceed(false); return true }
     if (code === 'Enter') { session.proceed(session.o.mode !== 'spar'); return true }
   }
@@ -407,7 +478,7 @@ controls.onAction = (a) => {
     if (a === 'block') return void (blockFrom = performance.now())
     if (a === 'back') return void (backTap = true)
     if (a !== 'wait' && !p) return
-    const id = session.planFor(a === 'wait' ? 'wait' : p!.cmd, controls.is('block'), controls.is('back'), controls.is('left') || controls.is('right'))
+    const id = session.planFor(a === 'wait' ? 'wait' : p!.cmd, controls.is('block'), controls.is('back') || devices.y > .3, Math.abs(devices.x) > .3 || controls.is('left') || controls.is('right'))
     blockFrom = 0
     backTap = false
     if (id) session.choose(id)
@@ -423,7 +494,8 @@ function pollHeld(now: number) {
     blockFrom = 0
     if (session) session.choose(session.planFor('block', true, false, false))
   }
-  if (backTap && !controls.is('back')) {
+  if (session?.state === 'frozen' && devices.y > .5) backTap = true
+  if (backTap && devices.y < .3 && !controls.is('back')) {
     backTap = false
     if (session?.situation === 'incoming') session.choose('stepBack')
   }
@@ -434,8 +506,8 @@ function liveInput(): Live {
   const axis = (p: Action, n: Action) => (controls.is(p) ? 1 : 0) - (controls.is(n) ? 1 : 0)
   return {
     input: {
-      forward: axis('forward', 'back'), strafe: axis('right', 'left'), block: controls.is('block'), crouch: controls.is('crouch'),
-      dyaw: -controls.dx * rad, dpitch: -controls.dy * rad * (prefs.invert ? -1 : 1),
+      forward: axis('forward', 'back') || -devices.y, strafe: axis('right', 'left') || devices.x, block: controls.is('block'), crouch: controls.is('crouch'),
+      dyaw: -controls.dx * rad - devices.yaw, dpitch: (-controls.dy * rad - devices.pitch) * (prefs.invert ? -1 : 1),
     },
     holding: (t) => (t in controls.binds && controls.is(t as Action)) || (t === 'slash' && controls.is('altSlash')) || (t === 'overhead' && controls.is('altOverhead')),
   }
@@ -474,7 +546,7 @@ function updateHud(now: number) {
   const w = s.world
   const spar = s.o.mode === 'spar'
   const xs = s.tracker.s.exchanges
-  set($('.topbar .l', hud), `${spar ? s.o.style.name : s.drill.name}<small>${spar || s.auto ? `Against a ${s.enemyClass().toLowerCase()} with ${/^[AEIOU]/.test(s.enemyName()) ? 'an' : 'a'} ${s.enemyName().toLowerCase()}` : s.drill.goal}</small>`)
+  set($('.topbar .l', hud), `${room ? 'Online duel' : spar ? s.o.style.name : s.drill.name}<small>${spar || s.auto ? `Against a ${s.enemyClass().toLowerCase()} with ${/^[AEIOU]/.test(s.enemyName()) ? 'an' : 'a'} ${s.enemyName().toLowerCase()}` : s.drill.goal}</small>`)
   set($('.topbar .r', hud), spar
     ? `${s.score.you} : ${s.score.them}<small>${s.points} points, ${pct(s.speed)} speed</small>`
     : s.auto ? `${s.decisions.filter((d) => d.grade === 'best').length} of ${s.decisions.length} best<small>${s.points} points</small>`
@@ -536,7 +608,7 @@ function updateFoe(s: Session) {
     ${p.side ? `<div class="turn">${p.side < 0 ? '&larr; Turn left' : 'Turn right &rarr;'}</div>` : shield('foe', w.f[1].stamina / w.f[1].maxStamina)}`)
   const half = el.offsetWidth / 2 + 14
   el.style.left = `${Math.max(half, Math.min(innerWidth - half, p.x))}px`
-  el.style.top = `${Math.max(130 + el.offsetHeight, p.y)}px`
+  el.style.top = `${Math.max((touch ? 58 : 130) + el.offsetHeight, p.y)}px`
 }
 
 let sheetKey = ''
@@ -547,6 +619,14 @@ function updateSheet() {
   sheetKey = k
   const el = $('#sheet', hud)
   el.innerHTML = s.state === 'frozen' ? frozenSheet(s) : s.state === 'feedback' ? analysis(s.lastDecision!, 'sheet') : s.state === 'review' ? reviewSheet(s) : ''
+  hud.dataset.state = s.state
+  if (s.state === 'review' || s.state === 'feedback') {
+    devices.reset()
+    el.querySelector('.sheet')?.insertAdjacentHTML('beforeend', `<div class="controls">
+      <button class="go" data-hud="next">${room?.ready ? 'Waiting for opponent…' : room ? 'Rematch' : 'Continue'}</button>
+      ${s.state === 'review' && s.o.mode !== 'spar' ? '<button class="quiet" data-hud="retry">Retry</button>' : ''}
+      <button class="quiet" data-hud="quit">Leave</button></div>`)
+  }
   const c = el.querySelector('canvas')
   if (c) {
     const lanes = s.rec.lanes
@@ -594,6 +674,7 @@ function analysis(d: Decision, where: 'side' | 'sheet') {
   const [title, tone] = d.chosen ? GRADE[d.grade] : ['Out of time', 'bad']
   const list = rows.map((r) => `<li class="${r === mine ? 'mine' : ''}"><span class="n">${d.ranked.indexOf(r) + 1}</span><span>${r.plan.label}${r === mine ? ' (you)' : ''}</span><span>${r.why}</span></li>`).join('')
   const time = `<p>${(d.ms / 1000).toFixed(1)} s to decide</p>`
+  if (where === 'side' && touch) return `<b>${title} · ${rows[0]?.plan.label ?? ''}</b>`
   if (where === 'side') return `<header><h2 class="${tone}">${title}</h2>${time}</header><ol class="log">${list}</ol><p class="keysline">${key('analysis')} ${prefs.pauseReview ? 'stop pausing here' : 'pause on this every time'}</p>`
   return `<div class="sheet"><header><h2 class="${tone}">${title}</h2>${time}</header><ol class="log ranked">${list}</ol>
     <p class="keysline">${d.chosen?.id === 'block' ? `Keep holding ${key('block')} and press ${kbd('Space')} to continue` : `${kbd('Space')} continue`} &nbsp; ${key('analysis')} ${prefs.pauseReview ? 'stop pausing here' : 'pause every time'}</p></div>`
@@ -650,19 +731,23 @@ function freshDemo() {
 }
 
 let last = performance.now()
+let guestTime = 0
 let demoAcc = 0
 function frame(now: number) {
   requestAnimationFrame(frame)
   const ms = Math.max(0, Math.min(100, now - last))
   last = now
+  devices.poll(now, ms)
   if (session) {
-    pollHeld(now)
+    if (!paused) pollHeld(now)
     let events: SimEvent[] = []
-    const before = session.world.t
-    if (!paused) {
-      events = session.update(ms, liveInput())
+    const before = room && !room.host ? guestTime : session.world.t
+    if (!paused || room) {
+      events = room ? room.update(ms, liveInput()) : session.update(ms, liveInput())
       // Keep unused mouse movement for the next tick when time is slowed.
-      if (session.world.t !== before || session.state !== 'fighting') controls.dx = controls.dy = 0
+      if (room || session.world.t !== before || session.state !== 'fighting') {
+        controls.dx = controls.dy = devices.yaw = devices.pitch = 0
+      }
     }
     const passed = session.state === 'review' && session.passed && session.o.mode === 'drill'
     if (passed && (prefs.best[session.drill.id] ?? 0) < session.streak) { prefs.best[session.drill.id] = session.streak; save() }
@@ -672,6 +757,7 @@ function frame(now: number) {
     react(events, now)
     scene.setFirstPerson(prefs.view === 'first')
     scene.render(session.world, Math.max(0, session.world.t - before) / 1000, ms / 1000, prefs.view, prefs.hitboxes)
+    guestTime = session.world.t
     updateHud(now)
     return
   }

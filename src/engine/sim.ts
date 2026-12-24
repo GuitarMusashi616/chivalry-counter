@@ -299,7 +299,7 @@ function walk(f: Fighter, inp: Input) {
   }
   const mag = Math.hypot(inp.forward, inp.strafe)
   const slow = f.phase === 'stunned' ? 0.25 : f.blocking || f.crouch ? 0.6 : attacking(f) ? 0.8 : 1
-  f.speed = mag ? rules.walkSpeed * statsOf(f.cls).speed * slow * (inp.forward < 0 ? 0.75 : 1) : 0
+  f.speed = mag ? Math.min(1, mag) * rules.walkSpeed * statsOf(f.cls).speed * slow * (inp.forward < 0 ? 0.75 : 1) : 0
   if (!mag) return
   const d = (f.speed * DT) / 1000
   const [dx, dz] = heading(f.yaw, inp.forward / mag, inp.strafe / mag)

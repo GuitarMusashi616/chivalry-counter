@@ -37,6 +37,7 @@ export const KILL_POINTS = 100
 
 export type Mode = 'drill' | 'decide' | 'spar'
 export interface Options {
+  opponent?: Loadout
   mode: Mode
   drill: Drill
   style: Style
@@ -75,6 +76,7 @@ const MASTER = 5
 let lastShape = ''
 
 export class Session {
+  remote?: Input
   world!: World
   brain!: Brain
   tracker!: Tracker
@@ -131,7 +133,7 @@ export class Session {
 
   start(same: boolean) {
     const { o } = this
-    if (!same) {
+    if (!same && !o.opponent) {
       const shape = () => this.intents.map((x) => `${x.type}${x.heavy ? '+' : ''}${x.feintTo ?? ''}`).join()
       // Never the same string twice running, unless the drill only has one.
       for (let n = 0; n < 12 && (!n || shape() === lastShape); n++) {
@@ -145,8 +147,12 @@ export class Session {
     const foe = o.enemyWeapon === 'random' ? MELEE_IDS[this.seed % MELEE_IDS.length] : o.enemyWeapon
     const cls = o.enemyClass === 'random' ? CLASS_IDS[(this.seed >>> 8) % CLASS_IDS.length] : o.enemyClass
     const gap = o.mode === 'spar' ? null : o.drill.gap ?? null
-    this.world = makeWorld([...o.loadout.weapons], [knives ? 'throwing_knife' : foe], gap ?? 260, [{ cls: o.loadout.cls, offhand: o.loadout.offhand }, { cls }])
-    this.world.f[1].ammo = 99
+    if (o.opponent) {
+      this.world = makeWorld([...o.loadout.weapons], [...o.opponent.weapons], 300, [o.loadout, o.opponent])
+    } else {
+      this.world = makeWorld([...o.loadout.weapons], [knives ? 'throwing_knife' : foe], gap ?? 260, [o.loadout, { cls }])
+      this.world.f[1].ammo = 99
+    }
     // A knife duel starts with the weapon that leaves a hand free, if you carry one.
     if (knives && o.loadout.offhand) this.world.f[0].slot = Math.max(0, o.loadout.weapons.findIndex((x) => !WEAPONS[x].twoHanded))
     this.brain = makeBrain([...this.intents], o.mode === 'spar' ? o.style.defence : o.drill.defence, this.seed, gap)
@@ -207,9 +213,29 @@ export class Session {
     this.acc += Math.min(realMs, 60) * (this.auto ? 0.6 : this.speed)
     const ticks = Math.floor(this.acc / DT)
     this.acc -= ticks * DT
+    // Spread the guest's accumulated look input across the same ticks as the host's.
+    if (this.remote && ticks) {
+      this.remote.dyaw /= ticks
+      this.remote.dpitch /= ticks
+    }
     const all: SimEvent[] = []
     for (let n = 0; n < ticks && this.state === 'fighting'; n++) all.push(...this.tick(live, ticks))
+    if (this.remote && ticks) this.remote.dyaw = this.remote.dpitch = 0
     return all
+  }
+
+  playerInput(live: Live, ticks: number): Input {
+    const w = this.world, me = w.f[0]
+    if (this.tap && !live.holding('slash')) {
+      // Let go quickly, with the swing still to come: that was a feint.
+      if (me.move?.id === this.tap.id && w.t - this.tap.at < rules.heavyHoldMs && canFeint(me)) this.commit(this.tap.press, this.tap.label)
+      this.tap = null
+    }
+    const held = live.holding(me.move && isStrike(me.move.type) ? me.move.type : this.lastPress) || live.holding('slash')
+    const inp: Input = { ...live.input, dyaw: live.input.dyaw / ticks, dpitch: live.input.dpitch / ticks, hold: held, presses: this.presses }
+    this.presses = []
+    if (this.o.autoFace) inp.dyaw = faceInput(me, w.f[1])
+    return inp
   }
 
   private tick(live: Live, ticks: number): SimEvent[] {
@@ -229,17 +255,10 @@ export class Session {
       }
       if (this.plan?.id === 'block') inp.block = live.input.block || w.t < this.graceUntil
     } else {
-      if (this.tap && !live.holding('slash')) {
-        // Let go quickly, with the swing still to come: that was a feint.
-        if (me.move?.id === this.tap.id && w.t - this.tap.at < rules.heavyHoldMs && canFeint(me)) this.commit(this.tap.press, this.tap.label)
-        this.tap = null
-      }
-      const held = live.holding(me.move && isStrike(me.move.type) ? me.move.type : this.lastPress) || live.holding('slash')
-      inp = { ...live.input, dyaw: live.input.dyaw / ticks, dpitch: live.input.dpitch / ticks, hold: held, presses: this.presses }
-      this.presses = []
-      if (this.o.autoFace) inp.dyaw = faceInput(me, w.f[1])
+      inp = this.playerInput(live, ticks)
     }
-    const events = step(w, [inp, think(w, this.brain)])
+    const events = step(w, [inp, this.remote ?? think(w, this.brain)])
+    if (this.remote) this.remote.presses = []
     this.rec.push(w, events)
     const settled = this.tracker.feed(events)
     if (settled.length) this.settled = settled
@@ -253,6 +272,8 @@ export class Session {
       }
     }
     if (this.o.mode === 'spar') this.sparUpkeep()
+
+    if (this.o.opponent) return events
 
     // Once they have attacked, Decide also asks what you want to start yourself.
     const key = decisionKey(w, this.auto && (this.drill.id === 'feintkick' || w.nextId > 1))
@@ -278,7 +299,7 @@ export class Session {
 
   private sparUpkeep() {
     const { world: w, brain: b } = this
-    if (b.next > b.intents.length - 4) b.intents.push(this.o.style.next(b))
+    if (!this.o.opponent && b.next > b.intents.length - 4) b.intents.push(this.o.style.next(b))
     if (this.rec.marks.length > 400) this.rec = new Recorder()
     // Let the fall play before calling it.
     const fallen = w.f.findIndex((f) => f.phase === 'down' && f.t >= 1100)

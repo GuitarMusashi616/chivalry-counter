@@ -267,3 +267,85 @@ kbd { font: 500 14px/1 'Barlow', sans-serif; border: 1px solid rgba(241, 237, 22
   .filters { gap: 5px; }
   .filters select { padding-inline: 4px; }
 }
+
+#lobby { display:grid; gap:16px; }
+#lobby mark, #status { color:var(--gold); background:none; }
+#code { background:#111823; padding:12px; border:1px solid var(--line); text-transform:uppercase; letter-spacing:.15em; }
+.tabs { gap:clamp(8px, 2.6vw, 17px); flex:none; }
+.page > * { flex-shrink:0; min-width:0; }
+.touch {
+  position:absolute; inset:0; pointer-events:auto; touch-action:none; user-select:none; -webkit-user-select:none;
+  -webkit-touch-callout:none; --size:clamp(44px, min(13vw, 13dvh), 62px);
+  --edge:max(10px, env(safe-area-inset-bottom));
+}
+.touch button, .stick {
+  width:var(--size); height:var(--size); border-radius:50%; padding:0;
+  border:1px solid #fff6; background:#101824a8; color:white; text-shadow:0 1px 3px black;
+  text-transform:capitalize; font:600 clamp(13px, 3.6dvh, 16px) var(--cond);
+}
+.touch button.pressed, .touch [data-action=slash] { background:#865c1cd9; border-color:var(--gold); }
+.touch [data-action=block] { border-color:#8fcfff; background:#14416abb; }
+.touch button.pressed { box-shadow:inset 0 0 0 3px #fff9; }
+.stick, .guard, .attacks, .tools { position:absolute; display:grid; gap:5px; }
+.stick { left:max(18px,5vw); bottom:var(--edge); width:calc(var(--size)*2.2); height:auto; aspect-ratio:1; place-items:center; background:#10182450; }
+.stick i { width:40%; aspect-ratio:1; background:#ffffff66; border:1px solid #fffa; border-radius:50%; }
+.guard, .attacks { grid-template-columns:repeat(3,1fr); }
+.guard { left:10px; bottom:calc(var(--edge) + var(--size)*2.35); }
+.attacks { right:12px; bottom:var(--edge); }
+.tools { right:10px; top:8px; grid-auto-flow:column; }
+.tools button { height:40px; width:42px; border-radius:10px; }
+#hud:has(.paused) .touch, #hud:is([data-state=feedback],[data-state=review]) .touch { display:none; }
+#hud:has(.touch) {
+  .topbar { padding:6px; gap:3px; grid-template-columns:auto auto 1fr; right:240px; }
+  .topbar small, .pips, .held, .badge, .plate small, .plate b, .analysis, .keysline { display:none; }
+  .topbar .l, .topbar .r { font-size:15px; padding:4px; white-space:nowrap; }
+  .vitals { --u:.65px; top:39px; left:10px; bottom:auto; }
+  .plate { top:68%; scale:.8; }
+  .foe .act { font-size:30px; }
+  .center { scale:.72; }
+  .toast { top:58px; font-size:17px; }
+  .aid { scale:.78; transform-origin:left bottom; }
+  .sheet { width:min(94vw,650px); max-height:92dvh; bottom:4dvh; padding:14px; gap:8px; }
+}
+#hud[data-state=frozen]:has(.touch) .sheet {
+  z-index:1; top:56px; bottom:auto; width:min(94vw, 440px); max-height:calc(100dvh - 245px); padding:8px;
+}
+#hud[data-state=frozen] h2 { font-size:20px; }
+@media (max-width:900px), (max-height:520px) {
+  .brand { padding:10px 14px 0; }
+  .brand h1 { font-size:23px; }
+  .tabs, .armory .tabs { padding:4px 12px 0; justify-content:space-between; gap:6px; }
+  .tabs button { font-size:clamp(15px,4.6vw,19px); min-height:40px; }
+  .foot { padding:8px 14px; }
+  .foot p { display:none; }
+  .page { padding:14px; gap:14px; }
+  .page input, .page select { font-size:16px; max-width:100%; }
+  .paused > div { width:94vw; max-height:92dvh; overflow:auto; padding:16px; }
+  .ranked li { grid-template-columns:20px 1fr; }
+  .ranked li > :last-child { grid-column:2; }
+  #menu.learning { top:36dvh; width:100%; }
+  .learning .brand { display:none; }
+  body:has(#menu.learning:not([hidden])) #view { height:36dvh; }
+}
+@media (max-height:520px) {
+  .brand { display:none; }
+  #menu.learning { inset:0 auto 0 0; width:50%; }
+  body:has(#menu.learning:not([hidden])) #view { left:50%; width:50%; height:100%; }
+  .armory .page { grid-template-columns:1fr 40%; gap:14px; }
+  .specs { max-height:calc(100dvh - 80px); }
+}
+@media (max-width:560px) {
+  #hud:has(.touch) .topbar { right:0; max-width:40vw; }
+  #hud:has(.touch) .topbar .l { max-width:22vw; overflow:hidden; text-overflow:ellipsis; }
+  .tools { gap:3px; right:4px; }
+  .tools button { width:clamp(34px,10vw,42px); }
+  .stick { left:20px; }
+  .guard { left:6px; }
+  .attacks { right:6px; }
+  .foehp { max-width:55vw; }
+  .filters { grid-template-columns:1fr; }
+}
+#hud[data-state=fighting]:has(.touch) .analysis:not([hidden]) {
+  display:block; top:55px; left:50%; transform:translateX(-50%); width:max-content; max-width:80vw;
+  padding:4px 10px; font-size:14px;
+}

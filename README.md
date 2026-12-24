@@ -4,7 +4,7 @@
 
 A browser trainer for Chivalry 2 melee: counters, ripostes, feints, kicks, jabs, dodges and throwing knives, against strings of attacks.
 
-**[Play it in your browser](https://guitarmusashi616.github.io/chivalry-counter/)** (Chrome or Edge, with a mouse)
+**[Play it in your browser](https://guitarmusashi616.github.io/chivalry-counter/)** (mouse and keyboard, standard gamepad, or touchscreen)
 
 To run it locally:
 
@@ -21,9 +21,22 @@ npm run build
 - **Drill**: strings of 1 to 8 attacks in real time. Speeds up, then lengthens, as you pass.
 - **Decide**: the same strings, frozen at every choice, with your answer graded. When their attack is over you choose your own, or wait. The analysis stays beside the fight, or pauses it if you turn that on (`T`).
 - **Spar**: full bouts against four kinds of opponent.
+- **1v1** lets two players choose their own kits and duel online. Choose Host room and share the six-character code. The other player enters it and selects Join room. Both players can request a rematch.
 - **Armory** lets you inspect every trainer weapon and compare attacks. Damage is the base value before class modifiers. Reach uses the community measurements for the standard swing, rounded to centimeters. Speed measures time to release (hold plus windup). Throws have no fixed melee reach.
 
 In Drill, Decide and Spar you pick the opponent's weapon and class (Vanguard, Footman or Knight).
+
+## Playing on a phone or controller
+
+Drag the left stick to move and swipe open space to aim. Slide your thumb on Slash, Over or Stab to aim during a swing. Hold an attack for a heavy, or hold Block while tapping an attack to counter. Landscape gives you more room.
+
+Press a button on a connected standard gamepad to activate it. Settings lists the [Chivalry 2 console bindings](https://outsidergaming.com/chivalry-2-complete-controls-guide-for-ps4-ps5-xbox-one-and-xbox-series-xs/) for supported actions. D-pad down throws a knife and D-pad up waits in Decide.
+
+## Online setup
+
+Use HTTPS or localhost. Rooms use Silo Rush’s public MQTT test brokers and encrypted room messages. WebRTC carries gameplay when available and can expose peer IPs. Public brokers are best effort. The host simulates combat at normal speed with their calibration. Keep both tabs active. The menu does not pause an online match.
+
+For local testing open two windows with `?net=local`. Set `VITE_MQTT_BROKERS` or `VITE_STUN` to comma-separated URLs, or `VITE_NET_DIRECT=off` to disable WebRTC.
 
 ## Where the numbers come from
 

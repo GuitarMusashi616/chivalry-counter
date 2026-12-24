@@ -58,7 +58,7 @@ export class Scene {
 
   constructor(canvas: HTMLCanvasElement) {
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' })
-    this.renderer.setPixelRatio(Math.min(devicePixelRatio, 2))
+    this.renderer.setPixelRatio(Math.min(devicePixelRatio, navigator.maxTouchPoints ? 1.35 : 2))
     this.renderer.shadowMap.enabled = true
     this.renderer.shadowMap.type = THREE.PCFShadowMap
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping
@@ -83,7 +83,7 @@ export class Scene {
     this.you = new Rig(0x244579, true)
     this.them = new Rig(0x971622)
     this.scene.add(this.you.root, this.them.root)
-    addEventListener('resize', () => this.resize())
+    new ResizeObserver(() => this.resize()).observe(canvas)
     this.resize()
   }
 
@@ -112,7 +112,8 @@ export class Scene {
   }
 
   resize() {
-    const w = innerWidth, h = innerHeight
+    const { clientWidth: w, clientHeight: h } = this.renderer.domElement
+    if (!w || !h) return
     this.renderer.setSize(w, h, false)
     this.camera.aspect = w / h
   }
@@ -181,7 +182,7 @@ export class Scene {
       const j = this.shake * 0.035
       cam.position.set(a.x, 163 - (a.crouch ? 45 : 0), a.z)
       cam.rotation.set(a.pitch + (Math.random() - 0.5) * j, a.yaw + (Math.random() - 0.5) * j, this.shake * 0.03, 'YXZ')
-      cam.fov = (2 * Math.atan(Math.tan((this.fov * Math.PI) / 360) / cam.aspect) * 180) / Math.PI
+      cam.fov = (2 * Math.atan(Math.tan((this.fov * Math.PI) / 360) / Math.max(.95, cam.aspect)) * 180) / Math.PI
     } else if (mode === 'third') {
       // Behind and slightly right, so the fighter sits left of the crosshair as in the game.
       this.shake *= Math.exp(-real * 9)
@@ -189,7 +190,7 @@ export class Scene {
       cam.rotation.set(a.pitch - 0.2 + (Math.random() - 0.5) * j, a.yaw + (Math.random() - 0.5) * j, 0, 'YXZ')
       const back = new THREE.Vector3(74, 0, 225).applyEuler(cam.rotation)
       cam.position.set(a.x + back.x, Math.max(25, 176 - (a.crouch ? 45 : 0) + back.y), a.z + back.z)
-      cam.fov = (2 * Math.atan(Math.tan((this.fov * Math.PI) / 360) / cam.aspect) * 180) / Math.PI
+      cam.fov = (2 * Math.atan(Math.tan((this.fov * Math.PI) / 360) / Math.max(.95, cam.aspect)) * 180) / Math.PI
     } else {
       if (mode === 'orbit') this.orbit += real * 0.12
       const gap = Math.hypot(a.x - b.x, a.z - b.z)
@@ -202,7 +203,7 @@ export class Scene {
       // Menus cover the left of the screen: shift the action right.
       cam.fov = 48
     }
-    const off = mode === 'first' || mode === 'third' || innerWidth < 900 ? 0 : -Math.min(innerWidth * 0.17, 250)
+    const off = mode === 'first' || mode === 'third' || innerWidth <= 900 || innerHeight <= 520 ? 0 : -Math.min(innerWidth * 0.17, 250)
     if (off) cam.setViewOffset(innerWidth, innerHeight, off, mode === 'side' ? 60 : 0, innerWidth, innerHeight)
     else cam.clearViewOffset()
     cam.updateProjectionMatrix()

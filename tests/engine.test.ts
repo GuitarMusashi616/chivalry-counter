@@ -3,7 +3,7 @@ import { DT, cloneWorld, faceInput, impactEta, makeWorld, noInput, step, type In
 import { LOADOUTS, MELEE_IDS, STRIKES, WEAPONS, timingOf, rangeOf, type Strike } from '../src/engine/weapons'
 import { finished, makeBrain, think, type Defence, type Intent } from '../src/engine/brain'
 import { LESSONS, record } from '../src/engine/lessons'
-import { DRILLS } from '../src/engine/drills'
+import { DRILLS, STYLES } from '../src/engine/drills'
 import { rules } from '../src/engine/rules'
 import { CLASS_IDS, CLASSES } from '../src/engine/classes'
 import { Session, type Live, type Options } from '../src/session'
@@ -457,6 +457,23 @@ describe('session', () => {
     for (let t = 0; t < ms; t += DT) log.push(...s.update(DT, l))
     return log
   }
+  it('uses the second player’s kit and consumes remote presses once per duel', () => {
+    const opponent = LOADOUTS.at(-1)!
+    const s = new Session(opts({ mode: 'spar', style: STYLES[0], opponent }))
+    s.remote = noInput()
+    expect(s.world.f[1].loadout).toEqual(opponent.weapons)
+    expect(s.world.f[1].cls).toBe(opponent.cls)
+    expect(run(s, 3000).some(e => e.k === 'start')).toBe(false)
+    s.remote.presses.push({ cmd: 'slash' })
+    expect(run(s, 2500).filter(e => e.k === 'start' && e.who === 1)).toHaveLength(1)
+    Object.assign(s.world.f[1], { phase: 'down', t: 1095, dur: 1700 })
+    run(s, 20)
+    expect(s.state).toBe('review')
+    expect(s.score.you).toBe(1)
+    s.proceed()
+    expect(s.world.f[1].phase).toBe('idle')
+    expect(s.score.you).toBe(1)
+  })
   it('never repeats a string when restarted', () => {
     const seen = new Set<string>()
     let last = ''

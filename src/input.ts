@@ -101,8 +101,9 @@ export class Controls {
   private fire(code: string) {
     for (const a of Object.keys(this.binds) as Action[]) if (this.binds[a] === code) this.onAction(a)
   }
+  external: (a: Action) => boolean = () => false
   is(a: Action) {
-    return !!this.binds[a] && this.held.has(this.binds[a])
+    return this.external(a) || (!!this.binds[a] && this.held.has(this.binds[a]))
   }
   rebind(a: Action): Promise<void> {
     return new Promise((ok) => {
