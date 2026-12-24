@@ -2,11 +2,11 @@
 // shield on the crosshair, the name of your move under it, damage under a hit
 // mark, kill points off to the right.
 import type { Move, SimEvent, World } from './engine/sim'
-import { attacking, isLive } from './engine/sim'
+import { attacking, isLive, isRunning, kickNow, shieldInHand, specialNow } from './engine/sim'
 import { rules } from './engine/rules'
 import { KILL_POINTS } from './session'
 
-const TYPE: Record<string, string> = { throw: 'throw', special: 'special', jab: 'jab', kick: 'kick', slash: 'slash', overhead: 'overhead', stab: 'stab' }
+const TYPE: Record<string, string> = { throw: 'throw', special: 'special', jab: 'jab', kick: 'kick', slash: 'slash', overhead: 'overhead', stab: 'stab', leap: 'leaping strike', charge: 'sprint charge', tackle: 'tackle' }
 export const moveName = (m: Pick<Move, 'type' | 'heavy'>) => (m.heavy ? 'heavy ' : '') + TYPE[m.type]
 
 /** A shield whose fill is stamina, 0 to 1. */
@@ -39,9 +39,11 @@ export class Readout {
   feed(events: SimEvent[], now: number) {
     for (const e of events) {
       if (e.k === 'dodge' && e.who === 0) this.say(now, 'Dodge')
+      if (e.k === 'shieldBreak') this.say(now, e.who === 0 ? 'Shield broken' : 'Their shield broke', '', e.who === 0 ? 'bad' : 'gold', 1800)
       if (e.k === 'stamina' && e.who === 0) this.stamina = { amount: Math.round(e.amount), until: now + 1100 }
       if (e.k === 'stunned') {
         if (e.who === 0 && e.cause === 'kick') this.say(now, 'Kicked', 'your block was up', 'bad', 1600)
+        else if (e.cause === 'tackle') this.say(now, e.who === 0 ? 'Knocked down' : 'Tackle', e.who === 0 ? 'hold block against a tackle' : 'they are on the ground', e.who === 0 ? 'bad' : 'gold', 1700)
         else if (e.cause === 'exhausted') this.say(now, e.who === 0 ? 'Out of stamina' : 'Block broken', '', e.who === 0 ? 'bad' : 'gold', 1600)
         else if (e.who === 1 && e.cause === 'kick') this.say(now, 'Kick', 'they are stunned', 'gold', 1600)
       }
@@ -94,18 +96,24 @@ export class Readout {
     return now < this.stamina.until ? this.stamina.amount : 0
   }
 
-  html(w: World, now: number): string {
+  html(w: World, now: number, keys: { special: string; kick: string }): string {
     const [me, them] = w.f
     const ring = now < this.ring.until ? this.ring.kind : ''
     const theirs = now < this.stoppedUntil
     const mine = me.blocking || !!me.guard || ring === 'counter' || ring === 'riposte'
-    const icon = theirs ? shield('c', them.stamina / 100, SWORD) : mine ? shield('c', me.stamina / 100) : '<i class="dot"></i>'
+    const icon = theirs ? shield('c', them.stamina / them.maxStamina, SWORD) : mine ? shield('c', me.stamina / me.maxStamina) : '<i class="dot"></i>'
     const l = this.line && now < this.line.until ? this.line : null
     const hit = now < this.mark.until
     // Your follow-up window: a ring that empties clockwise, gone once you swing.
     const left = Math.round(Math.max(0, (me.initiativeUntil - w.t) / rules.initiativeMs) * 100)
     const follow = left > 0 ? `<svg class="follow" viewBox="0 0 72 72" role="img" aria-label="Follow up now"><circle cx="36" cy="36" r="31" class="bed"/><circle cx="36" cy="36" r="31" pathLength="100" stroke-dasharray="${left} 100" transform="rotate(-90 36 36)"/></svg><span class="followword">Follow up</span>` : ''
-    return `<div class="icon ${ring}">${icon}${follow}${hit ? `<span class="hitmark ${this.mark.kill ? 'kill' : ''}"><i></i><i></i><i></i><i></i></span>` : ''}</div>
+    // One chevron while you build up speed, two at a full run.
+    const run = me.runFor / rules.sprintMs
+    const chev = '<path d="M4 13 L16 4 L28 13"/>'
+    const RUN: Record<string, string> = { leap: 'Leap', charge: 'Charge', tackle: 'Tackle' }
+    const moves = isRunning(me) ? [[specialNow(me), keys.special], [kickNow(me), keys.kick]].filter(([m]) => RUN[m]).map(([m, k]) => `<kbd>${k}</kbd> ${RUN[m]}`).join(' ') : ''
+    const sprint = run > 0.35 ? `<svg class="chevrons" viewBox="0 0 32 28" role="img" aria-label="${isRunning(me) ? 'Running' : 'Building up speed'}">${isRunning(me) ? `<g>${chev}</g>` : ''}<g transform="translate(0 11)">${chev}</g></svg>${moves ? `<span class="runmoves">${moves}</span>` : ''}` : ''
+    return `<div class="icon ${ring}">${icon}${follow}${sprint}${hit ? `<span class="hitmark ${this.mark.kill ? 'kill' : ''}"><i></i><i></i><i></i><i></i></span>` : ''}</div>
       ${hit ? `<div class="damage">${this.mark.damage}</div>` : ''}
       ${l ? `<div class="move ${l.tone}">${l.main}${l.sub ? `<small>${l.sub}</small>` : ''}</div>` : ''}
       ${now < this.points.until ? `<div class="points"><b>+${KILL_POINTS}</b> Kill</div>` : ''}`
@@ -119,8 +127,9 @@ export function foeAction(w: World, feintedFrom: string | null): { text: string;
   if (isLive(f)) {
     return { text: moveName(f.move!), sub: feintedFrom ? `feinted from ${feintedFrom}` : '', tone: f.phase === 'release' ? 'live' : 'threat' }
   }
-  if (f.blocking) return { text: 'Blocking', sub: '', tone: 'calm' }
-  if (f.phase === 'stunned') return { text: 'Stunned', sub: '', tone: 'calm' }
+  if (f.blocking) return { text: 'Blocking', sub: shieldInHand(f) ? 'with a shield' : '', tone: 'calm' }
+  if (isRunning(f)) return { text: 'Running at you', sub: '', tone: 'calm' }
+  if (f.phase === 'stunned') return { text: f.floored ? 'On the ground' : 'Stunned', sub: '', tone: 'calm' }
   if (f.phase === 'blocked' || f.phase === 'recovery' || attacking(f)) return { text: 'Recovering', sub: '', tone: 'calm' }
   return null
 }

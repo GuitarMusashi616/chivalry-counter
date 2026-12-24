@@ -9,6 +9,7 @@ export interface Cue {
   alt?: boolean
   block?: boolean
   hold?: boolean
+  crouch?: boolean
   forward?: number
   /** Look this many degrees left of the opponent. */
   look?: number
@@ -47,6 +48,7 @@ export const LESSONS: Lesson[] = [
     body: [
       'Keep the button held and the attack becomes a heavy: about a quarter of a second slower, with more damage.',
       'For an overhead or a stab, start it with the wheel and then hold left click. A quick click instead of a hold feints into a slash.',
+      'You can feint a light into a heavy: switch type, then hold. Whether you can feint back out of a swing that is already charging is disputed, so here you cannot. Settings > Calibration changes that.',
       'The opening looks identical, which is the point. If you answer a heavy on light timing, your counter protection runs out before the hit arrives.',
     ],
     cues: [{ t: 200, who: THEM, press: 'overhead' }, { t: 200, who: THEM, hold: true }], length: 2600, expect: [['hit', 1]],
@@ -129,7 +131,8 @@ export const LESSONS: Lesson[] = [
     id: 'kick', title: 'Kick a held block', keys: 'F, or feint an attack into F',
     body: [
       'A kick goes through a held block and stuns. Show a slash, wait for the block to come up, feint into the kick, then take the free hit.',
-      'It is slow, so start the feint as soon as you see the block.',
+      'It is a gamble. A kick takes 450 ms, cannot be cancelled, and leaves you open for 900 ms. Someone who has only just raised their block will usually let go and swing through it.',
+      'So save it for people who sit behind their block. Against everyone else, feint to another attack or cancel.',
     ],
     cues: [
       { t: 200, who: YOU, press: 'slash' }, { t: 420, who: THEM, block: true }, { t: 620, who: YOU, press: 'kick' },
@@ -224,6 +227,61 @@ export const LESSONS: Lesson[] = [
     length: 2600, expect: [['whiff', 1], ['hit', 0]],
   },
   {
+    id: 'duck', title: 'Crouch under a slash', keys: 'Hold Ctrl as the slash comes round',
+    body: [
+      'A level slash passes over someone who is crouching. Overheads and stabs do not care, and a slash aimed low still catches you, so it is a read, not a default.',
+      'Go down late. If you are already crouched when they swing, they aim lower.',
+      'Crouching costs a little stamina and stops it recovering for as long as you stay down.',
+    ],
+    cues: [
+      { t: 200, who: THEM, press: 'slash' }, { t: 720, who: YOU, crouch: true }, { t: 1200, who: YOU, crouch: false }, { t: 1260, who: YOU, press: 'stab' },
+    ],
+    length: 2600, expect: [['whiff', 1], ['hit', 0]],
+  },
+  {
+    id: 'matrix', title: 'The matrix', keys: 'Ctrl and S together',
+    body: [
+      'Crouching while moving back whips your upper body backwards almost at once. The community calls it the matrix. It is not a dodge: no cooldown, and you stay close enough to hit back.',
+      'It beats slashes that crouching alone would not, because your head leaves their reach as well as their line. A stab from close in still finds you.',
+    ],
+    cues: [
+      { t: 200, who: THEM, press: 'slash' }, { t: 760, who: YOU, crouch: true }, { t: 760, who: YOU, forward: -1 }, { t: 1200, who: YOU, crouch: false }, { t: 1200, who: YOU, forward: 1 },
+      { t: 1300, who: YOU, press: 'stab' }, { t: 1700, who: YOU, forward: 0 },
+    ],
+    length: 2600, expect: [['whiff', 1], ['hit', 0]],
+  },
+  {
+    id: 'jump', title: 'Jump', keys: 'Space, without a direction',
+    body: [
+      'Space on its own jumps. With left, right or back held it dodges, as in the game.',
+      'A jump clears kicks and low swings. Anything at chest height still hits you, and you cannot change direction quickly in the air.',
+    ],
+    cues: [{ t: 200, who: THEM, press: 'kick' }, { t: 480, who: YOU, press: 'jump' }, { t: 1050, who: YOU, press: 'overhead' }],
+    length: 2600, gap: 160, expect: [['whiff', 1], ['hit', 0]],
+  },
+  {
+    id: 'running', title: 'Running attacks', keys: 'Run until two chevrons show, then Q or F',
+    body: [
+      'Go forward for a couple of seconds and a second chevron appears at the crosshair. Now Q and F do something else, depending on your class.',
+      'Vanguards leap with Q. Footmen charge with Q. Knights, and the poleman, tackle with F. Anyone else just kicks.',
+      'A tackle knocks down an opponent who is not blocking and does nothing to one who is. If it misses you are open for 1.4 s.',
+    ],
+    cues: [{ t: 0, who: YOU, forward: 1 }, { t: 1900, who: YOU, press: 'kick' }, { t: 2500, who: YOU, forward: 0 }, { t: 3100, who: YOU, press: 'overhead' }],
+    length: 4600, gap: 860, kits: [{ cls: 'knight' }, {}], expect: [['stunned', 1], ['hit', 0]],
+  },
+  {
+    id: 'shield', title: 'Shields', keys: 'Block as usual, with a one-handed weapon',
+    body: [
+      'A shield makes every block cheaper and covers a little more to the sides. In exchange it wears out: each block takes the damage it stopped, and when the shield breaks you are stunned.',
+      'Light, medium and heavy shields last longer in that order, and the heavier ones save more stamina. Lighter ones bash harder with a jab.',
+      'Counters do not wear the shield. A kick still goes straight through.',
+    ],
+    cues: [
+      { t: 0, who: YOU, block: true }, { t: 200, who: THEM, press: 'overhead' }, { t: 2300, who: THEM, press: 'overhead' }, { t: 4400, who: THEM, press: 'overhead' }, { t: 5600, who: YOU, block: false },
+    ],
+    length: 7000, weapons: [['sword'], ['executioners_axe']], kits: [{ cls: 'footman', shield: 'light' }, {}], expect: [['blocked', 1], ['blocked', 1], ['shieldBreak', 0]],
+  },
+  {
     id: 'alt', title: 'Alternate attacks', keys: 'Hold Alt while attacking',
     body: [
       'Alt mirrors the swing: an alternate slash comes from the other side. Type and timing are unchanged, and reach shifts by a few centimetres.',
@@ -233,7 +291,7 @@ export const LESSONS: Lesson[] = [
     length: 3400, expect: [['hit', 0], ['hit', 0]],
   },
   {
-    id: 'throw', title: 'Throwing knives', keys: 'Middle click, with a one-handed weapon out',
+    id: 'throw', title: 'Throwing knives', keys: 'G or Mouse 4, with a one-handed weapon out',
     body: [
       'Knives sit in your free hand whenever your weapon is one-handed, so you never put the weapon away. The ambusher carries 7. The officer carries 4, and has to switch to the mace first.',
       'Knives can be blocked, and any attack type counters one. Throw at someone who is mid-swing or recovering, and aim slightly high at range.',
@@ -260,6 +318,7 @@ export function record(l: Lesson): Frame[] {
       const h = held[c.who], now = inputs[c.who]
       if (c.block !== undefined) h.block = now.block = c.block
       if (c.hold !== undefined) h.hold = now.hold = c.hold
+      if (c.crouch !== undefined) h.crouch = now.crouch = c.crouch
       if (c.forward !== undefined) h.forward = now.forward = c.forward
       if (c.press) now.presses.push({ cmd: c.press, alt: c.alt })
     }
