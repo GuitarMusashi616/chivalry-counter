@@ -33,6 +33,8 @@ const timing = (a) => ({
   staminaDamage: a.staminaDamage ?? 0,
   staminaCost: Math.max(0, a.staminaCost ?? 0),
 })
+/** Running attacks: the table leaves some phases at -1, which the trainer fills from its rules. */
+const running = (a) => a && { ...timing(a), holding: 0 }
 const swing = (s) => ({
   range: Math.round(s.range),
   altRange: Math.round(s.altRange),
@@ -56,10 +58,19 @@ for (const id of WEAPONS) {
       overhead: swing(a.overhead),
       stab: swing(a.stab),
       special: timing(a.special),
+      sprintAttack: running(a.sprintAttack),
+      sprintCharge: running(a.sprintCharge),
     }),
     throw: timing(a.throw),
   }
 }
+const shields = {}
+for (const id of ['light', 'medium', 'heavy']) {
+  const res = await fetch(`${BASE}/${id}_shield.json`)
+  if (!res.ok) throw new Error(`${id} shield: HTTP ${res.status}`)
+  const { attacks } = await res.json()
+  shields[id] = { bash: attacks.jab.damage, throw: attacks.throw.damage }
+}
 await mkdir('src/data', { recursive: true })
-await writeFile('src/data/weapons.json', JSON.stringify({ commit: COMMIT, weapons: out }, null, 1) + '\n')
+await writeFile('src/data/weapons.json', JSON.stringify({ commit: COMMIT, weapons: out, shields }, null, 1) + '\n')
 console.log(`Wrote ${Object.keys(out).length} weapons`)

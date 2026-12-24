@@ -2,6 +2,7 @@ import * as THREE from 'three'
 import { model } from './models'
 import { catalog, type Attack, type Sort } from '../engine/armory'
 import { DATA_COMMIT, LOADOUTS, WEAPONS } from '../engine/weapons'
+import { mountClasses, mountShields } from './classes'
 
 const images = new Map<string, string>()
 
@@ -41,7 +42,28 @@ function photograph(environment: THREE.Texture | null) {
 const labels = { name: 'Name', speed: 'Speed', damage: 'Damage', reach: 'Reach', recovery: 'Recovery' }
 const attacks = { slash: 'Slash', overhead: 'Overhead', stab: 'Stab', throw: 'Throw' }
 
-export function mountArmory(root: HTMLElement, environment: THREE.Texture | null) {
+type Shelf = 'weapons' | 'classes' | 'shields'
+const SHELVES: [Shelf, string][] = [['weapons', 'Weapons'], ['classes', 'Classes'], ['shields', 'Shields']]
+export function mountArmory(page: HTMLElement, environment: THREE.Texture | null, shelf: Shelf, remember: (s: Shelf) => void) {
+  const open = (id: Shelf) => {
+    page.innerHTML = `<nav class="shelves" aria-label="Armory">${SHELVES.map(([s, n]) => `<button data-shelf="${s}" aria-pressed="${s === id}">${n}</button>`).join('')}</nav><div class="hall"></div>`
+    page.scrollTop = 0
+    const hall = page.querySelector<HTMLElement>('.hall')!
+    if (id === 'weapons') mountWeapons(hall, environment)
+    else if (id === 'classes') mountClasses(hall, environment)
+    else mountShields(hall, environment)
+    page.querySelector<HTMLElement>('.shelves')!.onclick = (e) => {
+      const next = (e.target as HTMLElement).closest<HTMLElement>('[data-shelf]')?.dataset.shelf as Shelf | undefined
+      if (!next) return
+      remember(next)
+      open(next)
+      page.querySelector<HTMLElement>(`[data-shelf="${next}"]`)!.focus()
+    }
+  }
+  open(shelf)
+}
+
+function mountWeapons(root: HTMLElement, environment: THREE.Texture | null) {
   photograph(environment)
   let selected = 'longsword'
   const options = (items: Record<string, string>) => Object.entries(items)

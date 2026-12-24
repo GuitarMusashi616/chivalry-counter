@@ -275,6 +275,39 @@ for name,w in data.items():
              [edge,steel,iron,iron,steel,edge],False)
     finish(name)
 
+# Shields. The hand is at the origin and local +Y faces the opponent.
+def shield(name, outline, dome, band):
+    def ring(k,y):
+        return [(x*k,y,z*k) for x,z in outline]
+    loft([ring(.2,-1.2),ring(.9,-1.2),ring(1,0),ring(1,1.6)],oak,False)
+    loft([ring(1.02,.2),ring(1.03,2),ring(.99,2.8),ring(.93,2.6)],steel,False)
+    loft([ring(.94,2)]+[ring(k,2+dome*(1-k*k)) for k in (.94,.75,.5,.25,.04)],cloth)
+    for k in (.965,):
+        for i in range(0,len(outline),max(1,len(outline)//14)):
+            stud(outline[i][0]*k,2.9,outline[i][1]*k,.8)
+    band()
+    turn(iron,[(-5,1.7),(5,1.7)],1,0,-5,10)
+    for z in (-7,7): box(hide,0,-3,z,9,5,3)
+    finish(name)
+
+def boss(r,y):
+    loft([[(r*k*sin(tau*i/20),y+d,r*k*cos(tau*i/20)) for i in range(20)] for k,d in ((1.25,-1.5),(1.2,.4),(1,.6),(.85,3),(.45,4.6),(.05,5))],edge)
+
+shield('light_shield',[(23*sin(tau*i/28),23*cos(tau*i/28)) for i in range(28)],3,lambda: boss(7,4.6))
+def heater(w,top,low,n=12):
+    # Straight across the top, then two curved sides meeting in a point.
+    side=[(w*cos(u*pi/2)**.62,top-(top+low)*u) for u in [i/n for i in range(n)]]
+    return [(-x,z) for x,z in reversed(side)][:-1]+[(-w,top),(-w/2,top+1.5),(0,top+2),(w/2,top+1.5)]+side+[(0,-low)]
+def cross():
+    box(gold,0,8.2,7,5,2,38)
+    box(gold,0,7.6,14,34,2,5)
+shield('medium_shield',heater(26,29,37),6,cross)
+def ribs():
+    box(gold,0,9.3,3,4,2,86)
+    for z in (30,2): box(iron,0,8.2,z,44,1.6,4)
+    boss(8,9)
+shield('heavy_shield',heater(33,48,60),7,ribs)
+
 # One radial section of the lists and a roofed spectator gallery.
 random.seed(7)
 for x in range(-200,201,100):

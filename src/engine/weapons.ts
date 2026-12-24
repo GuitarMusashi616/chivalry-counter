@@ -1,9 +1,9 @@
 import data from '../data/weapons.json'
 import { rules } from './rules'
-import type { ClassId } from './classes'
+import { SUBCLASSES, type ClassId, type Subclass } from './classes'
 
 export type Strike = 'slash' | 'overhead' | 'stab'
-export type MoveType = Strike | 'jab' | 'kick' | 'special' | 'throw'
+export type MoveType = Strike | 'jab' | 'kick' | 'special' | 'throw' | 'leap' | 'charge' | 'tackle'
 export const STRIKES: Strike[] = ['slash', 'overhead', 'stab']
 export const isStrike = (m: MoveType): m is Strike => m === 'slash' || m === 'overhead' || m === 'stab'
 
@@ -34,6 +34,9 @@ export interface Weapon {
   overhead?: Swing
   stab?: Swing
   special?: Timing
+  /** The leaping strike and the sprint charge. That these rows are those moves is my reading of the patch notes. */
+  sprintAttack?: Timing
+  sprintCharge?: Timing
   throw: Timing
 }
 
@@ -41,33 +44,41 @@ export const WEAPONS = data.weapons as unknown as Record<string, Weapon>
 export const DATA_COMMIT = data.commit
 export const MELEE_IDS = Object.keys(WEAPONS).filter((id) => WEAPONS[id].slash)
 
-export const CLASS_OF = {
-  Officer: 'knight', Guardian: 'knight', Crusader: 'knight',
-  Poleman: 'footman', 'Man-at-Arms': 'footman', 'Field Engineer': 'footman',
-  Ambusher: 'vanguard', Devastator: 'vanguard', Raider: 'vanguard',
-} as const
+export const CLASS_OF = Object.fromEntries(Object.entries(SUBCLASSES).map(([id, s]) => [id, s.cls])) as Record<Subclass, ClassId>
+
+export type ShieldId = 'light' | 'medium' | 'heavy'
+export const SHIELD_IDS: ShieldId[] = ['light', 'medium', 'heavy']
+const SHIELD_DATA = data.shields as Record<ShieldId, { bash: number; throw: number }>
+/** Read live, so Calibration applies at once. `stamina` is the share of the usual block cost you still pay. */
+export const shieldStats = (id: ShieldId) => ({
+  name: `${id[0].toUpperCase()}${id.slice(1)} shield`,
+  bash: SHIELD_DATA[id].bash,
+  hp: { light: rules.shieldLightHp, medium: rules.shieldMediumHp, heavy: rules.shieldHeavyHp }[id],
+  stamina: { light: rules.shieldLightCost, medium: rules.shieldMediumCost, heavy: rules.shieldHeavyCost }[id] / 100,
+})
 export interface Loadout {
   id: string
   name: string
   cls: ClassId
-  subclass: keyof typeof CLASS_OF
+  subclass: Subclass
   weapons: string[]
   offhand?: { id: string; count: number }
+  shield?: ShieldId
 }
 
-function loadout(id: string, subclass: keyof typeof CLASS_OF, weapons: string[], knives = 0): Loadout {
+function loadout(id: string, subclass: Subclass, weapons: string[], knives = 0, shield?: ShieldId): Loadout {
   const offhand = knives ? { id: 'throwing_knife', count: knives } : undefined
   const primary = weapons[0] === weapons[1] ? 'Two Dane Axes' : WEAPONS[weapons[0]].name
-  return { id, cls: CLASS_OF[subclass], offhand, subclass, name: `${subclass} · ${primary}`, weapons }
+  return { id, cls: CLASS_OF[subclass], offhand, shield, subclass, name: `${subclass} · ${primary}`, weapons }
 }
 export const LOADOUTS = [
   loadout('officer', 'Officer', ['longsword', 'mace'], 4),
   loadout('officer-hm', 'Officer', ['heavy_mace', 'mace'], 4),
-  loadout('guardian', 'Guardian', ['warhammer']),
+  loadout('guardian', 'Guardian', ['warhammer'], 0, 'heavy'),
   loadout('crusader-m', 'Crusader', ['messer']),
   loadout('crusader-x', 'Crusader', ['executioners_axe']),
   loadout('poleman', 'Poleman', ['polehammer']),
-  loadout('man-at-arms', 'Man-at-Arms', ['sword']),
+  loadout('man-at-arms', 'Man-at-Arms', ['sword'], 0, 'medium'),
   loadout('engineer', 'Field Engineer', ['sledgehammer']),
   loadout('ambusher', 'Ambusher', ['short_sword'], 7),
   loadout('devastator', 'Devastator', ['greatsword']),
@@ -87,6 +98,13 @@ export function timingOf(weapon: Weapon, type: MoveType, heavy = false): Timing 
       combo: 100, riposte: rules.kickWindup, thwack: 900, damage: 5, staminaDamage: 0, staminaCost: rules.kickCost,
     }
   if (type === 'throw') return weapon.throw
+  if (type === 'leap') return weapon.sprintAttack ?? weapon.throw
+  if (type === 'charge') return { ...(weapon.sprintCharge ?? weapon.throw), windup: rules.chargeWindup, release: rules.chargeMs, recovery: rules.chargeRecovery, thwack: rules.chargeRecovery }
+  if (type === 'tackle')
+    return {
+      holding: 0, windup: rules.tackleWindup, release: rules.tackleMs, recovery: rules.tackleRecovery,
+      combo: 150, riposte: rules.tackleWindup, thwack: rules.tackleRecovery, damage: 20, staminaDamage: 20 / 3, staminaCost: rules.tackleCost,
+    }
   if (type === 'special') return weapon.special ?? weapon.throw
   const s = weapon[type]
   return s ? s[heavy ? 'heavy' : 'light'] : weapon.throw
@@ -98,7 +116,8 @@ export const offhandTiming = (id: string): Timing => ({ ...WEAPONS[id].throw, ho
 export function rangeOf(weapon: Weapon, type: MoveType, alt = false): number {
   if (type === 'jab') return rules.jabRange
   if (type === 'kick') return rules.kickRange
-  const s = weapon[isStrike(type) ? type : 'overhead']
+  if (type === 'tackle') return 95
+  const s = weapon[isStrike(type) ? type : type === 'charge' ? 'stab' : 'overhead']
   return s ? (alt ? s.altRange : s.range) : 0
 }
 
@@ -113,5 +132,5 @@ export function fastestStrike(weapon: Weapon): Strike {
 
 /** Typical fraction of the release phase at which a centred swing touches its target. */
 export const CONTACT: Record<MoveType, number> = {
-  slash: 0.44, overhead: 0.62, stab: 0.25, jab: 0.3, kick: 0.3, special: 0.6, throw: 0,
+  slash: 0.44, overhead: 0.62, stab: 0.25, jab: 0.3, kick: 0.3, special: 0.6, throw: 0, leap: 0.6, charge: 0.3, tackle: 0.3,
 }

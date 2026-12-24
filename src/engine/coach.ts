@@ -2,18 +2,23 @@
 // option forward. It is not told the opponent's real plan: it tries the
 // likely ones (commit, feint, block your reply) and averages them.
 import {
-  DT, attacking, canCancel, canFeint, canThrowKnife, cloneWorld, faceInput, hasInitiative, impactEta, isLive, noInput, step, weaponOf,
+  DT, attacking, canCancel, canFeint, canThrowKnife, isRunning, specialNow, kickNow, cloneWorld, faceInput, hasInitiative, impactEta, isLive, noInput, step, weaponOf,
   type Input, type World,
 } from './sim'
-import { makeBrain, think, type Brain, type Intent } from './brain'
+import { holdChance, makeBrain, think, type Brain, type Intent } from './brain'
 import { STRIKES, fastestStrike, isStrike, rangeOf, type Strike } from './weapons'
 import { rules } from './rules'
 import { dist } from './geometry'
 
 export type Situation = 'incoming' | 'riposte' | 'initiative' | 'opening' | 'theyBlock' | 'neutral'
 export type PlanId =
-  | 'block' | `counter:${Strike}` | `attack:${Strike}` | 'jab' | 'kick'
-  | 'dodgeBack' | 'dodgeSide' | 'stepBack' | 'continue' | 'cancel' | 'wait' | 'knife' | `feint:${Strike}`
+  | 'block' | `counter:${Swing}` | `attack:${Swing}` | 'jab' | 'kick' | 'special' | 'duck' | 'matrix' | 'jump'
+  | 'dodgeBack' | 'dodgeSide' | 'stepBack' | 'continue' | 'cancel' | 'wait' | 'knife' | `feint:${Swing}`
+/** Heavies are plans of their own: same key, held down. */
+export type Swing = Strike | `${Strike}:heavy`
+export const SWINGS: Swing[] = STRIKES.flatMap((s): Swing[] => [s, `${s}:heavy`])
+export const swingName = (s: Swing) => (s.endsWith(':heavy') ? `heavy ${s.slice(0, -6)}` : s)
+export const isHeavy = (id: PlanId) => id.endsWith(':heavy')
 export interface Plan {
   id: PlanId
   label: string
@@ -31,7 +36,7 @@ export interface Ranked {
 
 export function situationOf(w: World, me = 0): Situation {
   const f = w.f[me], e = w.f[1 - me]
-  if (canFeint(f) && e.blocking) return 'theyBlock'
+  if (canFeint(f) && e.blocking && dist(f, e) < 380) return 'theyBlock'
   if (w.t <= f.riposteUntil && !attacking(f)) return 'riposte'
   if (isLive(e) || w.projectiles.some((p) => p.owner !== me)) return 'incoming'
   if (hasInitiative(w, me) && e.phase !== 'down') return 'initiative'
@@ -47,7 +52,7 @@ export function situationOf(w: World, me = 0): Situation {
 export function decisionKey(w: World, allowNeutral = false): string | null {
   const [f, e] = w.f
   if (f.phase === 'stunned' || f.phase === 'dodge') return null
-  const free = f.phase === 'idle' || (f.phase === 'blocked' && f.blocking) || (f.phase === 'recovery' && !!f.move)
+  const free = f.phase === 'idle' || (f.phase === 'blocked' && (f.blocking || f.t >= rules.blockedGuardMs)) || (f.phase === 'recovery' && !!f.move)
   switch (situationOf(w)) {
     case 'theyBlock': return `block${f.move!.id}`
     case 'riposte': return free ? `riposte${f.riposteUntil}` : null
@@ -67,18 +72,19 @@ export function decisionKey(w: World, allowNeutral = false): string | null {
 const cap = (s: string) => s[0].toUpperCase() + s.slice(1)
 
 export function plansFor(s: Situation): Plan[] {
-  const counters: Plan[] = STRIKES.map((x) => ({ id: `counter:${x}`, label: `Counter with ${x}` }))
-  const attacks = (verb: string): Plan[] => STRIKES.map((x) => ({ id: `attack:${x}`, label: `${verb} ${x}` }))
+  const counters: Plan[] = SWINGS.map((x) => ({ id: `counter:${x}`, label: `Counter with ${swingName(x)}` }))
+  const attacks = (verb: string): Plan[] => SWINGS.map((x) => ({ id: `attack:${x}`, label: `${verb} ${swingName(x)}` }))
   const dodge: Plan[] = [{ id: 'dodgeBack', label: 'Dodge back' }]
   const block: Plan = { id: 'block', label: 'Block' }
   const jab: Plan = { id: 'jab', label: 'Jab' }
   const kick: Plan = { id: 'kick', label: 'Kick' }
+  const under: Plan[] = [{ id: 'duck', label: 'Crouch under it' }, { id: 'matrix', label: 'Matrix (crouch back)' }]
   switch (s) {
-    case 'incoming': return [...counters, block, { id: 'stepBack', label: 'Step back' }, ...dodge, jab, kick]
+    case 'incoming': return [...counters, block, { id: 'stepBack', label: 'Step back' }, ...dodge, ...under, jab, kick]
     case 'riposte': return [...attacks('Riposte').map((p) => ({ ...p, label: p.label })), { ...block, label: 'Keep blocking' }, kick, jab]
-    case 'theyBlock': return [{ id: 'kick', label: 'Feint into kick' }, { id: 'continue', label: 'Follow through' }, ...STRIKES.map((x): Plan => ({ id: `feint:${x}`, label: `Feint to ${x}` })), { id: 'cancel', label: 'Cancel' }]
+    case 'theyBlock': return [{ id: 'kick', label: 'Feint into kick' }, { id: 'continue', label: 'Follow through' }, ...SWINGS.map((x): Plan => ({ id: `feint:${x}`, label: `Feint to ${swingName(x)}` })), { id: 'cancel', label: 'Cancel' }]
     default: return [
-      ...attacks(s === 'initiative' ? 'Follow up with' : '').map((p) => ({ ...p, label: cap(p.label.trim()) })), jab, kick,
+      ...attacks(s === 'initiative' ? 'Follow up with' : '').map((p) => ({ ...p, label: cap(p.label.trim()) })), jab, kick, { id: 'special', label: 'Special' },
       { id: 'wait', label: 'Wait for their attack' },
     ]
   }
@@ -99,14 +105,27 @@ export function runPlan(w: World, id: PlanId, st: PlanState, me = 0, guardAfter 
     st.acted = true
     return inp
   }
-  const [verb, type] = id.split(':') as [string, Strike | undefined]
+  const [verb, type, weight] = id.split(':') as [string, Strike | undefined, string | undefined]
   const threat = isLive(e) || w.projectiles.some((p) => p.owner !== me)
   // Step into range for anything that has to connect.
-  const reach = rangeOf(weaponOf(f), f.move?.type ?? (verb === 'jab' || verb === 'kick' ? verb : type ?? 'slash'))
+  const reach = rangeOf(weaponOf(f), f.move?.type ?? (verb === 'jab' || verb === 'kick' || verb === 'special' ? verb : type ?? 'slash'))
   // Never walk into a swing you are only trying to stop: it might miss.
-  const passive = verb === 'block' || verb === 'counter' || verb === 'stepBack'
+  const passive = ['block', 'counter', 'stepBack', 'duck', 'matrix', 'jump'].includes(verb)
   if (verb !== 'knife' && !verb.startsWith('dodge') && !(passive && isLive(e)) && (verb !== 'block' || attacking(f)) && dist(f, e) > reach - 10) inp.forward = 1
+  if (verb === 'duck' || verb === 'matrix') {
+    // Down just before it arrives, and up again once it has gone by.
+    if (!st.acted && (impactEta(e, f) <= 280 || !isLive(e))) {
+      st.acted = true
+      st.at = w.t
+    }
+    if (st.acted && isLive(e)) {
+      inp.crouch = true
+      inp.forward = verb === 'matrix' ? -1 : 0
+    }
+    return inp
+  }
   if (st.acted) {
+    inp.hold = weight === 'heavy' && attacking(f) && f.move!.type === type
     // Afterwards, guard only when something is coming: a held block drains and invites kicks.
     // Never re-press block during a windup: that cancels it.
     inp.block = guardAfter && !attacking(f) && threat && e.move?.type !== 'kick'
@@ -132,7 +151,11 @@ export function runPlan(w: World, id: PlanId, st: PlanState, me = 0, guardAfter 
     case 'jab':
     case 'kick':
     case 'knife':
+    case 'special':
       act(verb)
+      break
+    case 'jump':
+      if (impactEta(e, f) <= 230 || !isLive(e)) act('jump')
       break
     case 'cancel':
       act('feint')
@@ -169,12 +192,13 @@ function playOut(start: World, brain: Brain, id: PlanId): Outcome {
   let tempo = 0
   let refeintAt = -1
   let follow: Strike | null = null
+  const evading = ['stepBack', 'dodgeBack', 'dodgeSide', 'duck', 'matrix', 'jump'].includes(id)
   for (let t = 0; t < 1700; t += DT) {
     // If they feint, you follow once you have had time to see it.
     const type = w.f[1].move?.type
     if (refeintAt === t && id.startsWith('counter') && type && isStrike(type)) {
       if (st.acted) follow = canFeint(w.f[0]) ? type : null
-      else id = `counter:${type}`
+      else id = isHeavy(id) ? `counter:${type}:heavy` : `counter:${type}`
     }
     const inp = runPlan(w, id, st)
     // A kick stun is worth the free hit that follows it.
@@ -184,19 +208,27 @@ function playOut(start: World, brain: Brain, id: PlanId): Outcome {
     }
     if (follow) inp.presses.push({ cmd: follow })
     follow = null
+    // So is making them miss: you get the chance to hit them while they recover.
+    if (evading && notes.has('evaded') && !punished && w.f[0].phase === 'idle' && w.f[1].phase === 'recovery') {
+      if (dist(w.f[0], w.f[1]) > rangeOf(weaponOf(w.f[0]), 'slash') - 10) inp.forward = 1
+      else { inp.presses.push({ cmd: fastestStrike(weaponOf(w.f[0])) }); punished = true }
+    }
     // Blocking is only half a move: assume you take the riposte it earns.
     if (id === 'block' && !riposted && w.f[0].riposteUntil >= w.t && !attacking(w.f[0]) && start.f[0].riposteUntil < start.t) {
       inp.presses.push({ cmd: fastestStrike(weaponOf(w.f[0])) })
       riposted = true
     }
     for (const e of step(w, [inp, think(w, brain)])) {
+      if (e.k === 'whiff' && e.who === 1) notes.add('evaded')
+      if (e.k === 'shieldBreak') notes.add(e.who === 1 ? 'theirShield' : 'yourShield')
+      if (e.k === 'stunned' && e.cause === 'tackle') notes.add(e.who === 1 ? 'floored' : 'gotFloored')
       if (e.k === 'feint' && e.who === 1) refeintAt = t + 250
       // Arriving sooner gives them less time to get a block up, whether or not
       // this particular hypothesis has them manage it.
       const arrived = e.who === 0 && (e.k === 'hit' || (e.k === 'blocked' && !start.f[1].blocking)) && isStrike(e.move.type)
       if (!tempo && arrived) tempo = 1 - t / 1700
       if (e.k === 'hit') {
-        if (e.who === 0) dealt += e.damage
+        if (e.who === 0) dealt += e.damage * (evading ? 0.6 : 1) // earned by reading the miss, not guaranteed
         else taken += e.damage
       }
       if (e.k === 'kill') e.who === 0 ? (dealt += 40) : (taken += 40)
@@ -223,6 +255,21 @@ function hypotheses(w: World, me: Brain): { brain: Brain; p: number }[] {
     if (e.blocking && w.f[0].move) b.plan = { id: w.f[0].move.id, act: 'block' }
     return b
   }
+  const mine = w.f[0].move
+  if (e.blocking && !isLive(e)) {
+    // Someone behind a block may sit there, let go and swing at the sight of a kick,
+    // or be waiting to counter the attack you are showing.
+    const stay = me.defence.holdKick ?? holdChance(w, 1)
+    const swing: Intent[] = [{ type: 'slash', delay: 0 }]
+    const sit = base(null, 1), leave = base(null, 1), read = base(null, 1)
+    sit.defence.holdKick = 1
+    leave.defence.holdKick = read.defence.holdKick = 0
+    leave.intents = swing
+    read.intents = swing
+    read.defence.counter = read.defence.fooled = 1
+    if (mine && isStrike(mine.type)) read.plan = { id: mine.id, act: 'counter', type: mine.type }
+    return [{ brain: sit, p: stay }, { brain: leave, p: (1 - stay) / 2 }, { brain: read, p: (1 - stay) / 2 }]
+  }
   const m = e.move
   const commit: Intent | null = m ? { type: m.type, alt: m.alt, heavy: m.heavy, delay: 0 } : null
   if (m && canFeint(e) && isStrike(m.type)) {
@@ -246,11 +293,11 @@ export function optionsFor(w: World): Plan[] {
   const [f, e] = w.f
   let plans = plansFor(situationOf(w))
   const thrown = situationOf(w) === 'incoming' && (e.move?.type === 'throw' || w.projectiles.length > 0)
-  if (situationOf(w) === 'incoming' && e.move && (e.move.type === 'kick' || e.move.type === 'jab') && !attacking(f)) {
+  if (situationOf(w) === 'incoming' && e.move && !isStrike(e.move.type) && e.move.type !== 'throw' && !attacking(f)) {
     // Nothing to match here: a counter needs a weapon attack.
-    const swing: Plan[] = STRIKES.map((x) => ({ id: `attack:${x}`, label: `Swing a${x === 'overhead' ? 'n' : ''} ${x}` }))
+    const swing: Plan[] = SWINGS.map((x) => ({ id: `attack:${x}`, label: `Swing a${x === 'overhead' ? 'n' : ''} ${swingName(x)}` }))
     const block: Plan = { id: 'block', label: 'Block' }
-    return [...swing, block, { id: 'stepBack', label: 'Step back' }, { id: 'dodgeBack', label: 'Dodge back' }, { id: 'jab', label: 'Jab' }, { id: 'kick', label: 'Kick' }]
+    return [...swing, block, { id: 'stepBack', label: 'Step back' }, { id: 'dodgeBack', label: 'Dodge back' }, { id: 'dodgeSide', label: 'Dodge sideways' }, { id: 'jump', label: 'Jump' }, { id: 'jab', label: 'Jab' }, { id: 'kick', label: 'Kick' }]
   }
   if (thrown) {
     plans = plans.filter((p) => p.id === 'block' || p.id === 'counter:slash')
@@ -258,9 +305,31 @@ export function optionsFor(w: World): Plan[] {
     plans.push({ id: 'dodgeSide', label: 'Dodge sideways' })
   }
   const s = situationOf(w)
+  // Q and F mean something else at a run.
+  const RUN: Record<string, string> = { leap: 'Leaping strike', charge: 'Sprint charge', tackle: 'Tackle' }
+  if (isRunning(f)) plans = plans.map((p) => (p.id === 'special' ? { ...p, label: RUN[specialNow(f)] ?? p.label } : p.id === 'kick' ? { ...p, label: RUN[kickNow(f)] ?? p.label } : p))
+  if (!weaponOf(f).special || w.t < f.specialReady) plans = plans.filter((p) => p.id !== 'special')
   if (canThrowKnife(f) && (s === 'opening' || s === 'initiative' || s === 'neutral')) plans.splice(-1, 0, { id: 'knife', label: 'Throw a knife' })
+  // Feinting into the attack you are already making does nothing.
+  if (s === 'theyBlock') plans = plans.filter((p) => !p.id.startsWith(`feint:${f.move!.type}`))
   // Cancelling is not possible out of a riposte or counter.
   return canCancel(f) ? plans : plans.filter((p) => p.id !== 'cancel')
+}
+
+export type Grade = 'best' | 'fine' | 'poor'
+/** Waiting is never wrong, only slower. */
+export function gradeOf(ranked: Ranked[], id: PlanId | null): Grade {
+  const mine = ranked.find((r) => r.plan.id === id)
+  const gap = mine ? ranked[0].score - mine.score : 999
+  return gap <= 10 ? 'best' : (gap <= 45 && mine!.score > -20) || id === 'wait' ? 'fine' : 'poor'
+}
+/** Ranks the usual options, plus one more if it is not among them. */
+export function rankWith(w: World, brain: Brain, id: PlanId | null, ranked = rank(w, brain)): Ranked[] {
+  if (!id || ranked.some((r) => r.plan.id === id)) return ranked
+  const [verb, ...rest] = id.split(':')
+  const names: Partial<Record<string, string>> = { dodgeSide: 'Dodge sideways', dodgeBack: 'Dodge back', stepBack: 'Step back', duck: 'Crouch', matrix: 'Matrix (crouch back)', jump: 'Jump', wait: 'Wait', block: 'Block', special: 'Special', kick: 'Kick', jab: 'Jab', knife: 'Throw a knife' }
+  const label = verb === 'attack' ? `Swing ${swingName(rest.join(':') as Swing)} without blocking` : verb === 'counter' ? `Counter with ${swingName(rest.join(':') as Swing)}` : names[verb] ?? id
+  return [...ranked, ...rank(w, brain, [{ id, label }])].sort((a, b) => b.score - a.score)
 }
 
 export function rank(w: World, brain: Brain, plans = optionsFor(w)): Ranked[] {
@@ -271,31 +340,53 @@ export function rank(w: World, brain: Brain, plans = optionsFor(w)): Ranked[] {
       const notes = new Set<string>()
       hyps.forEach((h, n) => {
         const o = playOut(w, { ...h.brain, plan: { ...h.brain.plan } }, plan.id)
-        score += h.p * (o.dealt - o.taken * 1.4 + o.stamina * 0.3 + o.tempo * 60 + (o.notes.has('kickStun') ? 15 : 0) - (o.notes.has('gotKicked') ? 45 : 0))
-        if (n === 0 || o.notes.has('kickStun')) o.notes.forEach((x) => notes.add(x))
+        score += h.p * (o.dealt - o.taken * 1.4 + o.stamina * 0.3 + o.tempo * 60 + (o.notes.has('kickStun') ? 15 : 0) - (o.notes.has('gotKicked') ? 45 : 0) + (o.notes.has('theirShield') ? 30 : 0) - (o.notes.has('yourShield') ? 40 : 0) - (o.notes.has('gotFloored') ? 60 : 0))
+        if (n === 0) o.notes.forEach((x) => notes.add(x))
       })
-      return { plan, score: Math.round(score), why: explain(w, plan, notes) }
+      // A heavy cannot be feinted once it is charging, so a tie goes to the light.
+      if (isHeavy(plan.id)) score -= 5
+      return { plan, score: Math.round(score), why: explain(w, plan, notes, brain.defence.holdKick ?? holdChance(w, 1)) }
     })
     .sort((a, b) => b.score - a.score)
 }
 
-function explain(w: World, plan: Plan, n: Set<string>): string {
+function explain(w: World, plan: Plan, n: Set<string>, stay: number): string {
   const e = w.f[1]
-  const verb = plan.id.split(':')[0]
+  const [verb, type] = plan.id.split(':')
+  const heavy = isHeavy(plan.id)
+  const theirs = e.move && isLive(e) ? e.move.type : null
+  if (n.has('gotFloored')) return 'The tackle puts you on the ground. Hold block, or get off its line.'
+  if (n.has('yourShield')) return 'Your shield is nearly gone: this block breaks it and stuns you.'
+  if (verb === 'kick' && e.blocking && kickNow(w.f[0]) === 'kick') {
+    const pct = Math.round(stay * 100)
+    return stay >= 0.5
+      ? `They tend to sit behind that block. About ${pct}% stay there, and the kick stuns them.`
+      : `The block only just came up. A kick takes ${rules.kickWindup} ms and cannot be cancelled, so most let go and swing through it.`
+  }
+  if (verb === 'feint' && e.blocking) return heavy ? 'Lands late enough to beat a counter, but a plain block still stops it.' : 'Beats someone waiting to counter the first type. A plain block still stops it.'
+  if (verb === 'cancel') return 'Gives away nothing but a little stamina, and leaves you free to answer.'
+  if (verb === 'continue' && e.blocking) return 'They are ready for this one. It gets blocked or countered.'
+  if (verb === 'duck' || verb === 'matrix' || verb === 'jump') {
+    if (n.has('gotHit')) return verb === 'jump' ? 'It reaches you in the air.' : theirs === 'overhead' ? 'An overhead comes down on you however low you are.' : 'You are still inside its reach.'
+    return verb === 'matrix' ? 'Your head whips back out of reach, and they are open while they recover.' : verb === 'duck' ? 'The slash goes over your head, and they are open while they recover.' : 'It passes under you.'
+  }
+  if (theirs === 'kick' && !isStrike(type as Strike) && !n.has('gotHit') && verb !== 'block') return 'Gets you out of the way of the kick.'
+  if (theirs === 'kick' && n.has('landed')) return 'A kick cannot stop your swing, so you trade 5 damage for a real hit.'
+  if (verb === 'counter' && theirs && isStrike(theirs) && type !== theirs) return `They are throwing ${theirs}. A counter has to match the type.`
+  if (heavy && n.has('gotHit')) return 'The heavy is too slow here: their attack lands first.'
+  if (verb === 'special' && n.has('theyBlocked')) return 'Slow enough to block, though it takes a lot of their stamina.'
   if (plan.id === 'wait') return n.has('gotHit') ? 'You were standing still when it landed.' : hasInitiative(w, 0) ? 'Safe, but gives up the initiative you just won.' : 'Safe, and lets you answer what they do.'
   if (n.has('gotKicked')) return 'A kick goes straight through a held block and stuns you.'
-  if (w.f[1].move?.type === 'kick' && isLive(w.f[1]) && n.has('landed')) return 'A kick cannot stop your swing, so you trade 5 damage for a real hit.'
   if (n.has('kickStun')) return 'They are holding block, so the kick stuns them and opens a free hit.'
   if (n.has('countered')) return 'Matches their attack type: the stamina comes straight back, with more when your swing connects.'
-  if (verb === 'counter' && e.move?.type === plan.id.split(':')[1] && !n.has('gotHit')) return 'Protects you if it reaches, and your swing punishes it if it misses.'
-  if (verb === 'counter' && e.move && isStrike(e.move.type)) return `They are throwing ${e.move.type}. A counter has to match the type.`
+  if (verb === 'counter' && e.move?.type === type && !n.has('gotHit')) return 'Protects you if it reaches, and your swing punishes it if it misses.'
   if (verb === 'block' && n.has('youBlocked')) return 'Stops any type, then riposte. The safe answer when you cannot read it.'
   if (n.has('jabbed') && !n.has('gotHit')) return 'Lands before their swing comes out and stops it.'
   if (n.has('gotHit')) return 'Too slow: their attack lands first.'
   if (verb === 'stepBack') return 'The swing falls short, and you are free to punish it.'
   if (verb === 'dodgeSide') return 'Moves you off the line, but costs stamina.'
   if (verb.startsWith('dodge')) return 'Gets you out of reach, but costs stamina and gives up your turn.'
-  if (n.has('landed') && hasInitiative(w, 0) && isStrike(plan.id.slice(7) as Strike)) return 'You have the initiative, so this lands before anything they start.'
+  if (n.has('landed') && hasInitiative(w, 0) && isStrike(type as Strike)) return heavy ? 'More damage, and the initiative covers the extra time.' : 'You have the initiative, so this lands before anything they start.'
   if (n.has('landed')) return 'Lands while they are still recovering.'
   if (n.has('theyBlocked')) return 'They have time to block this.'
   if (verb === 'kick') return dist(w.f[0], e) > rules.kickRange ? 'Out of kick range.' : 'They are not holding block, so it will not stun.'

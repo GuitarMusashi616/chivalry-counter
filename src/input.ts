@@ -3,26 +3,53 @@ export type Action =
   | 'altSlash' | 'altOverhead' | 'dodge' | 'crouch' | 'forward' | 'back' | 'left' | 'right' | 'slot1' | 'slot2' | 'slot3' | 'camera' | 'wait' | 'analysis'
 
 export const ACTION_NAMES: Record<Action, string> = {
-  slash: 'Slash', overhead: 'Overhead', stab: 'Stab', special: 'Special', jab: 'Jab', kick: 'Kick', throw: 'Throw your weapon', knife: 'Throw a knife',
+  slash: 'Slash', overhead: 'Overhead', stab: 'Stab', special: 'Special (running: leap or charge)', jab: 'Jab', kick: 'Kick (running: tackle)', throw: 'Throw (a knife if you have one, else your weapon)', knife: 'Throw a knife',
   block: 'Block', feint: 'Feint (cancel)', alt: 'Alternate (hold)', altSlash: 'Alternate slash', altOverhead: 'Alternate overhead',
-  dodge: 'Dodge', crouch: 'Crouch', forward: 'Forward', back: 'Back', left: 'Left', right: 'Right',
+  dodge: 'Jump (with a direction: dodge)', crouch: 'Crouch (hold)', forward: 'Forward', back: 'Back', left: 'Left', right: 'Right',
   slot1: 'Weapon 1', slot2: 'Weapon 2', slot3: 'Weapon 3', camera: 'First / third person',
   wait: 'Wait (Decide)', analysis: 'Pause on analysis (Decide)',
 }
-export const DEFAULT_BINDS: Record<Action, string> = {
+/** A main key and an alternative for each control. Either may be empty. */
+export type Bind = [string, string]
+export const DEFAULT_BINDS: Record<Action, Bind> = {
+  slash: ['Mouse0', ''], overhead: ['WheelDown', ''], stab: ['WheelUp', ''], special: ['KeyQ', ''], jab: ['KeyR', ''], kick: ['KeyF', ''], throw: ['Mouse1', ''], knife: ['KeyG', 'Mouse3'],
+  block: ['Mouse2', ''], feint: ['KeyV', ''], alt: ['AltLeft', ''], altSlash: ['Mouse4', ''], altOverhead: ['', ''],
+  dodge: ['Space', ''], crouch: ['ControlLeft', ''], forward: ['KeyW', ''], back: ['KeyS', ''], left: ['KeyA', ''], right: ['KeyD', ''],
+  slot1: ['Digit1', ''], slot2: ['Digit2', ''], slot3: ['Digit3', ''], camera: ['Tab', 'KeyP'], wait: ['KeyE', ''], analysis: ['KeyT', ''],
+}
+export const BIND_GROUPS: [string, Action[]][] = [
+  ['Fighting', ['slash', 'overhead', 'stab', 'alt', 'altSlash', 'altOverhead', 'special', 'jab', 'kick', 'knife', 'throw', 'block', 'feint']],
+  ['Moving', ['forward', 'back', 'left', 'right', 'crouch', 'dodge']],
+  ['Everything else', ['slot1', 'slot2', 'slot3', 'camera', 'wait', 'analysis']],
+]
+/** What earlier versions saved in full, so that only real changes are carried over. */
+const OLD_DEFAULTS: Partial<Record<Action, string>> = {
   slash: 'Mouse0', overhead: 'WheelDown', stab: 'WheelUp', special: 'KeyQ', jab: 'KeyR', kick: 'KeyF', throw: 'KeyG', knife: 'Mouse1',
   block: 'Mouse2', feint: 'KeyV', alt: 'AltLeft', altSlash: 'Mouse4', altOverhead: 'Mouse3',
   dodge: 'Space', crouch: 'ControlLeft', forward: 'KeyW', back: 'KeyS', left: 'KeyA', right: 'KeyD',
   slot1: 'Digit1', slot2: 'Digit2', slot3: 'Digit3', camera: 'Tab', wait: 'KeyE', analysis: 'KeyT',
 }
+export const ACTIONS = Object.keys(DEFAULT_BINDS) as Action[]
+const defaults = () => Object.fromEntries(ACTIONS.map((a) => [a, [...DEFAULT_BINDS[a]]])) as Record<Action, Bind>
+/** Lays your own choices over the defaults. A default never takes a key you have given to something else. */
+export function mergeBinds(mine: Partial<Record<Action, Bind>>): Record<Action, Bind> {
+  const out = defaults()
+  const used = new Set(Object.values(mine).flat().filter(Boolean))
+  for (const a of ACTIONS) out[a] = mine[a] ? [...mine[a]] : (out[a].map((k) => (used.has(k) ? '' : k)) as Bind)
+  return out
+}
+export function migrateBinds(old: Partial<Record<Action, string>>): Partial<Record<Action, Bind>> {
+  return Object.fromEntries(Object.entries(old).filter(([a, k]) => k && k !== OLD_DEFAULTS[a as Action] && !(a === 'camera' && k === 'KeyP') && a in DEFAULT_BINDS).map(([a, k]) => [a, [k, '']]))
+}
 const NAMES: Record<string, string> = {
   Mouse0: 'Left click', Mouse1: 'Middle click', Mouse2: 'Right click', Mouse3: 'Mouse 4', Mouse4: 'Mouse 5',
-  WheelUp: 'Wheel up', WheelDown: 'Wheel down', AltLeft: 'Alt', ControlLeft: 'Ctrl', ShiftLeft: 'Shift', Space: 'Space',
+  WheelUp: 'Wheel up', WheelDown: 'Wheel down', ControlRight: 'Right Ctrl', ShiftRight: 'Right Shift', AltRight: 'Right Alt', ArrowUp: 'Up', ArrowDown: 'Down', ArrowLeft: 'Left arrow', ArrowRight: 'Right arrow', AltLeft: 'Alt', ControlLeft: 'Ctrl', ShiftLeft: 'Shift', Space: 'Space',
 }
+export const mainKey = (b: Bind) => b.find(Boolean) ?? ''
 export const keyName = (code: string) => NAMES[code] ?? (code || 'Not set').replace(/^(Key|Digit)/, '')
 
 export class Controls {
-  binds: Record<Action, string> = { ...DEFAULT_BINDS }
+  binds: Record<Action, Bind> = defaults()
   held = new Set<string>()
   dx = 0
   dy = 0
@@ -33,17 +60,14 @@ export class Controls {
   /** Any click while playing: a chance to recapture a mouse the browser let go. */
   onClick: () => void = () => {}
   private capture: ((code: string) => void) | null = null
+  /** The mouse button just captured for a control: its release must not click or navigate. */
+  private swallow = -1
   private lastWheel = 0
 
   constructor() {
     try {
-      const saved = JSON.parse(localStorage.getItem('cc.binds') ?? '{}') as Partial<Record<Action, string>>
-      // The camera used to be on P. Move it, unless Tab is taken.
-      if (saved.camera === 'KeyP' && !Object.values(saved).includes('Tab')) saved.camera = 'Tab'
-      Object.assign(this.binds, saved)
-      // A control added since you last saved must not land on a key you already use.
-      const used = new Set(Object.values(saved))
-      for (const a of Object.keys(this.binds) as Action[]) if (!(a in saved) && used.has(this.binds[a])) this.binds[a] = ''
+      const saved = localStorage.getItem('cc.binds2')
+      this.binds = mergeBinds(saved ? JSON.parse(saved) : migrateBinds(JSON.parse(localStorage.getItem('cc.binds') ?? '{}')))
     } catch {
       /* storage unavailable */
     }
@@ -59,17 +83,25 @@ export class Controls {
       this.held.delete(e.code)
     })
     addEventListener('mousedown', (e) => {
-      if (this.take(e, `Mouse${e.button}`) || !this.active) return
+      this.swallow = -1
+      if (this.take(e, `Mouse${e.button}`)) return void (this.swallow = e.button)
+      if (!this.active) return
       if ((e.target as HTMLElement).closest?.('button, input, select, a')) return
       e.preventDefault()
       this.onClick()
       this.down(`Mouse${e.button}`)
     })
     addEventListener('mouseup', (e) => {
-      if (this.active && e.button > 2) e.preventDefault() // side buttons would navigate
+      if (e.button > 2 && (this.active || this.swallow === e.button)) e.preventDefault() // side buttons would navigate
       this.held.delete(`Mouse${e.button}`)
     })
-    addEventListener('contextmenu', (e) => { if (this.active || this.capture) e.preventDefault() })
+    for (const k of ['click', 'auxclick'] as const) addEventListener(k, (e) => {
+      if (e.button !== this.swallow) return
+      this.swallow = -1
+      e.preventDefault()
+      e.stopPropagation()
+    }, { capture: true })
+    addEventListener('contextmenu', (e) => { if (this.active || this.capture || this.swallow === 2) e.preventDefault() })
     addEventListener('wheel', (e) => {
       const code = e.deltaY < 0 ? 'WheelUp' : 'WheelDown'
       if (this.take(e, code) || !this.active) return
@@ -99,33 +131,45 @@ export class Controls {
     this.fire(code)
   }
   private fire(code: string) {
-    for (const a of Object.keys(this.binds) as Action[]) if (this.binds[a] === code) this.onAction(a)
+    for (const a of ACTIONS) if (this.binds[a].includes(code)) this.onAction(a)
   }
   external: (a: Action) => boolean = () => false
   is(a: Action) {
-    return this.external(a) || (!!this.binds[a] && this.held.has(this.binds[a]))
+    return this.external(a) || this.binds[a].some((k) => !!k && this.held.has(k))
   }
-  rebind(a: Action): Promise<void> {
+  /** Waits for a key. Esc leaves things alone, Backspace or Delete clears the slot. Returns the control that lost the key, if any. */
+  rebind(a: Action, slot: 0 | 1): Promise<Action | null> {
     return new Promise((ok) => {
       this.capture = (code) => {
-        if (code !== 'Escape') {
-          // Swap, so no two actions end up on one key.
-          const clash = (Object.keys(this.binds) as Action[]).find((x) => x !== a && this.binds[x] === code)
-          if (clash) this.binds[clash] = this.binds[a]
-          this.binds[a] = code
-          this.save()
-        }
-        ok()
+        if (code === 'Escape') return ok(null)
+        const lost = this.assign(a, slot, code === 'Backspace' || code === 'Delete' ? '' : code)
+        this.save()
+        ok(lost)
       }
     })
   }
+  /** One key does one thing, so taking a key gives its old owner the one you had here. */
+  assign(a: Action, slot: 0 | 1, code: string): Action | null {
+    const had = this.binds[a][slot]
+    if (code && this.binds[a].includes(code)) return null
+    let lost: Action | null = null
+    if (code) for (const x of ACTIONS) for (const n of [0, 1] as const) {
+      if ((x === a && n === slot) || this.binds[x][n] !== code) continue
+      this.binds[x][n] = had
+      if (x !== a) lost = x
+    }
+    this.binds[a][slot] = code
+    return lost
+  }
   reset() {
-    this.binds = { ...DEFAULT_BINDS }
+    this.binds = defaults()
     this.save()
   }
   private save() {
     try {
-      localStorage.setItem('cc.binds', JSON.stringify(this.binds))
+      // Only what differs, so new defaults still reach you.
+      const mine = Object.fromEntries(ACTIONS.filter((a) => this.binds[a].join() !== DEFAULT_BINDS[a].join()).map((a) => [a, this.binds[a]]))
+      localStorage.setItem('cc.binds2', JSON.stringify(mine))
     } catch {
       /* storage unavailable */
     }
@@ -147,13 +191,11 @@ export async function lockPointer(el: HTMLElement): Promise<boolean> {
   }
 }
 /** Only on request. Fullscreen with keyboard lock is the only way a page can receive Ctrl+W. */
-export async function toggleFullscreen() {
+export async function toggleFullscreen(binds: Record<Action, Bind>) {
   try {
     if (document.fullscreenElement) return await document.exitFullscreen()
     await document.documentElement.requestFullscreen()
-    await (navigator as unknown as { keyboard?: { lock(k: string[]): Promise<void> } }).keyboard?.lock([
-      'KeyW', 'KeyA', 'KeyS', 'KeyD', 'KeyQ', 'KeyR', 'KeyF', 'KeyG', 'KeyV', 'KeyE', 'KeyT', 'AltLeft', 'ControlLeft', 'Space', 'Digit1', 'Digit2', 'Digit3', 'Tab',
-    ])
+    await (navigator as unknown as { keyboard?: { lock(k: string[]): Promise<void> } }).keyboard?.lock(Object.values(binds).flat().filter((k) => k && !/^(Mouse|Wheel)/.test(k)))
   } catch {
     /* denied or unsupported: windowed play still works */
   }

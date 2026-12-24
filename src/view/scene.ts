@@ -4,7 +4,7 @@ import { landscape, haze, skyTexture } from './landscape'
 import { Rig } from './rig'
 import type { SimEvent, World } from '../engine/sim'
 
-export type CameraMode = 'first' | 'third' | 'side' | 'orbit'
+export type CameraMode = 'first' | 'third' | 'side' | 'orbit' | 'recap'
 
 /** Procedural ground so the app ships no image files. */
 function groundTexture() {
@@ -129,7 +129,8 @@ export class Scene {
         this.spark(w, 0xb01810, 20, 1 - e.who)
         if (e.who === 1) this.shake = 1
       }
-      if (e.k === 'stunned' && e.who === 0 && e.cause === 'kick') this.shake = 1.6
+      if (e.k === 'shieldBreak') this.spark(w, 0xb98a55, 60, e.who)
+      if (e.k === 'stunned' && e.who === 0 && (e.cause === 'kick' || e.cause === 'tackle')) this.shake = 1.6
     }
   }
 
@@ -155,7 +156,7 @@ export class Scene {
    */
   labelPoint(w: World): { x: number; y: number; side: -1 | 0 | 1 } {
     const [a, b] = w.f
-    const up = b.phase === 'down' ? 60 : b.crouch ? 165 : 212
+    const up = b.phase === 'down' ? 60 : 212 - 45 * b.duck + b.y
     const p = new THREE.Vector3(b.x, up, b.z)
     const behind = p.clone().applyMatrix4(this.camera.matrixWorldInverse).z > 0
     p.project(this.camera)
@@ -180,7 +181,8 @@ export class Scene {
     if (mode === 'first') {
       this.shake *= Math.exp(-real * 9)
       const j = this.shake * 0.035
-      cam.position.set(a.x, 163 - (a.crouch ? 45 : 0), a.z)
+      const back = 50 * a.lean
+      cam.position.set(a.x + Math.sin(a.yaw) * back, 163 - 45 * a.duck - 10 * a.lean + a.y, a.z + Math.cos(a.yaw) * back)
       cam.rotation.set(a.pitch + (Math.random() - 0.5) * j, a.yaw + (Math.random() - 0.5) * j, this.shake * 0.03, 'YXZ')
       cam.fov = (2 * Math.atan(Math.tan((this.fov * Math.PI) / 360) / Math.max(.95, cam.aspect)) * 180) / Math.PI
     } else if (mode === 'third') {
@@ -189,12 +191,12 @@ export class Scene {
       const j = this.shake * 0.03
       cam.rotation.set(a.pitch - 0.2 + (Math.random() - 0.5) * j, a.yaw + (Math.random() - 0.5) * j, 0, 'YXZ')
       const back = new THREE.Vector3(74, 0, 225).applyEuler(cam.rotation)
-      cam.position.set(a.x + back.x, Math.max(25, 176 - (a.crouch ? 45 : 0) + back.y), a.z + back.z)
+      cam.position.set(a.x + back.x, Math.max(25, 176 - 30 * a.duck + a.y * 0.6 + back.y), a.z + back.z)
       cam.fov = (2 * Math.atan(Math.tan((this.fov * Math.PI) / 360) / Math.max(.95, cam.aspect)) * 180) / Math.PI
     } else {
       if (mode === 'orbit') this.orbit += real * 0.12
       const gap = Math.hypot(a.x - b.x, a.z - b.z)
-      const ang = mode === 'orbit' ? this.orbit : 0.32
+      const ang = mode === 'orbit' ? this.orbit : 0.32 + (mode === 'recap' ? Math.atan2(b.z - a.z, b.x - a.x) + Math.PI / 2 : 0)
       // Pull back on narrow windows so both fighters stay in frame.
       const r = Math.max(330, gap * 0.95 + 190) * Math.max(1, 1.25 / cam.aspect)
       this.sideEye.set(mid.x + Math.cos(ang) * r, 165, mid.z + Math.sin(ang) * r)
@@ -203,8 +205,8 @@ export class Scene {
       // Menus cover the left of the screen: shift the action right.
       cam.fov = 48
     }
-    const off = mode === 'first' || mode === 'third' || innerWidth <= 900 || innerHeight <= 520 ? 0 : -Math.min(innerWidth * 0.17, 250)
-    if (off) cam.setViewOffset(innerWidth, innerHeight, off, mode === 'side' ? 60 : 0, innerWidth, innerHeight)
+    const off = mode === 'first' || mode === 'third' || innerWidth <= 900 || innerHeight <= 520 ? 0 : mode === 'recap' ? -Math.min(innerWidth * 0.21, 290) : -Math.min(innerWidth * 0.17, 250)
+    if (off || mode === 'recap') cam.setViewOffset(innerWidth, innerHeight, off, mode === 'recap' ? innerHeight * (innerWidth < 900 ? 0.31 : 0.13) : mode === 'side' ? 60 : 0, innerWidth, innerHeight)
     else cam.clearViewOffset()
     cam.updateProjectionMatrix()
     this.renderer.render(this.scene, cam)

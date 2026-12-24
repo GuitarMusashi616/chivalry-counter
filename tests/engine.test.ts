@@ -289,11 +289,16 @@ describe('coach', () => {
     expect(situationOf(w)).toBe('incoming')
     expect(rank(w, brainOf())[0].plan.id).toBe(`counter:${s}`)
   })
-  it('recommends feinting into a kick when they block', () => {
-    const w = duel(165)
-    play(w, at(0, 'slash'), (t) => ({ block: t > 200 }), 380)
-    expect(situationOf(w)).toBe('theyBlock')
-    expect(rank(w, brainOf())[0].plan.id).toBe('kick')
+  it('saves the kick for someone who sits behind their block', () => {
+    const place = (holdKick?: number) => {
+      const w = duel(165)
+      play(w, at(0, 'slash'), (t) => ({ block: t > 200 }), 380)
+      expect(situationOf(w)).toBe('theyBlock')
+      const brain = makeBrain([], { block: 0, counter: 0, reaction: 200, holdKick }, 1)
+      return rank(w, brain).findIndex((r) => r.plan.id === 'kick')
+    }
+    expect(place()).toBeGreaterThan(2)
+    expect(place(0.85)).toBe(0)
   })
   it('leaves the real fight untouched and is fast enough to run live', () => {
     const w = duel()
