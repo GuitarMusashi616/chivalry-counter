@@ -1,12 +1,13 @@
 // Runs one practice session: Drill, Decide or Spar. Knows nothing about the DOM.
-import { DT, canFeint, faceInput, isLive, makeWorld, noInput, step, weaponOf, attacking, type Input, type Phase, type Press, type SimEvent, type World } from './engine/sim'
+import { DT, canFeint, cloneWorld, faceInput, isLive, makeWorld, noInput, step, weaponOf, attacking, type Input, type Phase, type Press, type SimEvent, type World } from './engine/sim'
 import { finished, makeBrain, random, think, type Brain, type Intent } from './engine/brain'
-import { decisionKey, optionsFor, rank, runPlan, situationOf, type Plan, type PlanId, type PlanState, type Ranked, type Situation } from './engine/coach'
+import { decisionKey, gradeOf, optionsFor, rank, rankWith, runPlan, situationOf, type Grade, type Plan, type PlanId, type PlanState, type Ranked, type Situation } from './engine/coach'
 import { Tracker, type Exchange } from './engine/tracker'
 import type { Drill, Style } from './engine/drills'
-import { isStrike, MELEE_IDS, WEAPONS, type Loadout } from './engine/weapons'
+import { isStrike, MELEE_IDS, WEAPONS, type Loadout, type ShieldId } from './engine/weapons'
 import { rules } from './engine/rules'
-import { CLASSES, CLASS_IDS, type ClassId } from './engine/classes'
+import { CLASSES, SUBCLASS_IDS, resolveClass, type ClassId, type Subclass } from './engine/classes'
+import { BoutLog } from './engine/recap'
 
 export interface Seg { phase: Phase | 'blocking'; from: number; to: number; guard: boolean; label: string }
 export interface Mark { t: number; who: number; label: string; kind: 'press' | 'good' | 'bad' }
@@ -28,6 +29,8 @@ export class Recorder {
       if (e.k === 'hit') this.marks.push({ t: e.t, who: 1 - e.who, label: 'hit', kind: 'bad' })
       else if (e.k === 'blocked') this.marks.push({ t: e.t, who: 1 - e.who, label: 'blocked', kind: 'good' })
       else if (e.k === 'countered') this.marks.push({ t: e.t, who: 1 - e.who, label: 'countered', kind: 'good' })
+      else if (e.k === 'shieldBreak') this.marks.push({ t: e.t, who: e.who, label: 'shield broke', kind: 'bad' })
+      else if (e.k === 'jump' || e.k === 'crouch') { if (e.who === 1) this.marks.push({ t: e.t, who: 1, label: e.k, kind: 'press' }) }
       else if (e.k === 'guarded') this.marks.push({ t: e.t, who: 1 - e.who, label: 'protected', kind: 'good' })
     }
   }
@@ -42,7 +45,15 @@ export interface Options {
   style: Style
   loadout: Loadout
   enemyWeapon: string
-  enemyClass: ClassId | 'random'
+  enemyClass: ClassId | Subclass | 'random'
+  /** Only used with a one-handed weapon. */
+  enemyShield?: ShieldId | null
+  /** Fight a style of opponent rather than a drill's attack pattern. Always so in Spar. */
+  useStyle?: boolean
+  /** Decide: keep going until someone goes down, instead of for one string. */
+  untilDeath?: boolean
+  /** Start far enough apart to reach a full run. */
+  farStart?: boolean
   length: number
   speed: number
   /** Drill: raise speed, then string length, as you succeed. */
@@ -54,7 +65,7 @@ export interface Options {
   /** Stop on every analysis until you continue, instead of showing it beside the fight. */
   pauseReview: boolean
 }
-export type Grade = 'best' | 'fine' | 'poor'
+export type { Grade } from './engine/coach'
 export interface Decision {
   situation: Situation
   chosen: Plan | null
@@ -71,6 +82,7 @@ export interface Live {
 }
 
 const MASTER = 5
+const FAR = 1500
 /** The last string played, so restarting from the menu does not repeat it either. */
 let lastShape = ''
 
@@ -79,6 +91,9 @@ export class Session {
   brain!: Brain
   tracker!: Tracker
   rec!: Recorder
+  log!: BoutLog
+  /** Set while a key is held down to tell a light from a heavy, so the clock waits. */
+  choosing = false
   state: State = 'fighting'
   speed: number
   length: number
@@ -128,6 +143,9 @@ export class Session {
 
   get drill() { return this.o.drill }
   get auto() { return this.o.mode === 'decide' }
+  get styled() { return this.o.mode === 'spar' || !!this.o.useStyle }
+  /** Goes on until someone is down. */
+  get bout() { return this.o.mode === 'spar' || !!this.o.untilDeath }
 
   start(same: boolean) {
     const { o } = this
@@ -137,21 +155,26 @@ export class Session {
       for (let n = 0; n < 12 && (!n || shape() === lastShape); n++) {
         this.seed = (random(this.rng) * 2 ** 31) | 0
         const r = { rng: this.seed }
-        this.intents = o.mode === 'spar' ? Array.from({ length: 6 }, (_, i) => ({ ...o.style.next(r), ...(i === 0 && { delay: 900 }) })) : o.drill.build(r, this.length)
+        this.intents = this.styled ? Array.from({ length: 6 }, (_, i) => ({ ...o.style.next(r), ...(i === 0 && { delay: 900 }) })) : o.drill.build(r, this.bout ? 6 : this.length)
       }
       lastShape = shape()
     }
-    const knives = o.mode !== 'spar' && o.drill.knives
+    const knives = !this.styled && o.drill.knives
     const foe = o.enemyWeapon === 'random' ? MELEE_IDS[this.seed % MELEE_IDS.length] : o.enemyWeapon
-    const cls = o.enemyClass === 'random' ? CLASS_IDS[(this.seed >>> 8) % CLASS_IDS.length] : o.enemyClass
-    const gap = o.mode === 'spar' ? null : o.drill.gap ?? null
-    this.world = makeWorld([...o.loadout.weapons], [knives ? 'throwing_knife' : foe], gap ?? 260, [{ cls: o.loadout.cls, offhand: o.loadout.offhand }, { cls }])
+    const kit = resolveClass(o.enemyClass === 'random' ? SUBCLASS_IDS[(this.seed >>> 8) % SUBCLASS_IDS.length] : o.enemyClass)
+    const gap = this.styled ? null : o.drill.gap ?? null
+    this.world = makeWorld([...o.loadout.weapons], [knives ? 'throwing_knife' : foe], gap ?? (o.farStart ? FAR : 260), [
+      { cls: o.loadout.cls, subclass: o.loadout.subclass, offhand: o.loadout.offhand, shield: o.loadout.shield },
+      { ...kit, shield: knives ? undefined : o.enemyShield ?? undefined },
+    ])
     this.world.f[1].ammo = 99
     // A knife duel starts with the weapon that leaves a hand free, if you carry one.
     if (knives && o.loadout.offhand) this.world.f[0].slot = Math.max(0, o.loadout.weapons.findIndex((x) => !WEAPONS[x].twoHanded))
-    this.brain = makeBrain([...this.intents], o.mode === 'spar' ? o.style.defence : o.drill.defence, this.seed, gap)
+    this.brain = makeBrain([...this.intents], this.styled ? o.style.defence : o.drill.defence, this.seed, gap)
     this.tracker = new Tracker()
     this.rec = new Recorder()
+    this.log = new BoutLog(this.world, this.brain)
+    this.choosing = false
     this.state = 'fighting'
     this.decisions = []
     this.presses = []
@@ -190,6 +213,7 @@ export class Session {
       me.pitch = Math.max(-1.2, Math.min(1.2, me.pitch + live.input.dpitch))
     }
     if (this.state === 'frozen') {
+      if (this.choosing) return []
       this.frozenFor += realMs
       if (this.o.limit && this.frozenFor > this.o.limit * 1000) this.choose(null)
       return []
@@ -223,7 +247,8 @@ export class Session {
         inp.dyaw = live.input.dyaw / ticks
         inp.dpitch = live.input.dpitch / ticks
       }
-      if ((live.input.forward || live.input.strafe) && !inp.presses.length) {
+      const footwork = ['stepBack', 'matrix', 'duck', 'dodgeBack', 'dodgeSide'].includes(this.plan?.id ?? '') && isLive(w.f[1])
+      if ((live.input.forward || live.input.strafe) && !inp.presses.length && !footwork) {
         inp.forward = live.input.forward
         inp.strafe = live.input.strafe
       }
@@ -239,7 +264,11 @@ export class Session {
       this.presses = []
       if (this.o.autoFace) inp.dyaw = faceInput(me, w.f[1])
     }
-    const events = step(w, [inp, think(w, this.brain)])
+    const inputs: [Input, Input] = [inp, think(w, this.brain)]
+    const before = inp.presses.length || me.buffer ? cloneWorld(w) : null
+    this.log.input(w, inputs)
+    const events = step(w, inputs)
+    this.log.feed(w, before, events)
     this.rec.push(w, events)
     const settled = this.tracker.feed(events)
     if (settled.length) this.settled = settled
@@ -247,28 +276,31 @@ export class Session {
       if (e.k !== 'kill' || e.who !== 0) continue
       this.points += KILL_POINTS
       // The attack they were about to make dies with them, so a string always ends.
-      if (this.o.mode !== 'spar' && this.brain.next < this.brain.intents.length) {
+      if (!this.bout && this.brain.next < this.brain.intents.length) {
         this.brain.next++
         this.brain.pending = false
       }
     }
-    if (this.o.mode === 'spar') this.sparUpkeep()
+    if (this.bout) this.boutUpkeep()
+    if (this.state !== 'fighting') return events
 
     // Once they have attacked, Decide also asks what you want to start yourself.
     const key = decisionKey(w, this.auto && (this.drill.id === 'feintkick' || w.nextId > 1))
-    const spent = this.o.mode !== 'spar' && finished(w, this.brain) && situationOf(w) === 'neutral' && this.askedAfter === this.tracker.s.exchanges.length
+    const spent = !this.bout && finished(w, this.brain) && situationOf(w) === 'neutral' && this.askedAfter === this.tracker.s.exchanges.length
     const yours = key && ['initiative', 'opening', 'neutral'].includes(situationOf(w))
     if (key && key !== this.lastKey && !(this.auto && yours && (spent || this.askedAt === w.nextId))) {
       this.lastKey = key
+      this.log.open(w, situationOf(w), this.auto)
       if (this.auto) this.freeze()
       else this.updateHint()
     } else if (!key && this.hint && !isLive(w.f[1]) && w.t > me.riposteUntil && !attacking(me)) this.hint = null
 
-    if (this.o.mode !== 'spar' && this.drill.done?.(this.tracker.s, this.length)) this.brain.next = this.brain.intents.length
-    if (this.o.mode !== 'spar' && me.phase === 'down') {
+    if (this.bout) return events
+    if (this.drill.done?.(this.tracker.s, this.length)) this.brain.next = this.brain.intents.length
+    if (me.phase === 'down') {
       // Running out of health ends the round, once the fall has played.
       if (me.t >= 1100) this.finish()
-    } else if (this.o.mode !== 'spar' && finished(w, this.brain)) {
+    } else if (finished(w, this.brain)) {
       this.quiet += DT
       const busy = attacking(me) || w.projectiles.length > 0 || w.f[1].phase === 'stunned' || w.f[1].phase === 'down'
       if (this.quiet > (busy ? 2600 : 900)) this.finish()
@@ -276,16 +308,17 @@ export class Session {
     return events
   }
 
-  private sparUpkeep() {
+  private boutUpkeep() {
     const { world: w, brain: b } = this
-    if (b.next > b.intents.length - 4) b.intents.push(this.o.style.next(b))
-    if (this.rec.marks.length > 400) this.rec = new Recorder()
+    if (b.next > b.intents.length - 4) b.intents.push(...(this.styled ? [this.o.style.next(b)] : this.o.drill.build(b, 3)))
     // Let the fall play before calling it.
     const fallen = w.f.findIndex((f) => f.phase === 'down' && f.t >= 1100)
     if (fallen < 0) return
     this.passed = fallen === 1
     if (this.passed) this.score.you++
     else this.score.them++
+    this.reps++
+    this.hint = null
     this.state = 'review'
     this.wait = 1e9
   }
@@ -340,20 +373,23 @@ export class Session {
   }
 
   /** Turns the real controls into a plan, so Decide trains the same keys you fight with. */
-  planFor(cmd: Press['cmd'] | 'block' | 'wait', blocking: boolean, back: boolean, side: boolean): PlanId | null {
+  planFor(cmd: Press['cmd'] | 'block' | 'wait' | 'crouch', blocking: boolean, back: boolean, side: boolean, heavy = false): PlanId | null {
     const mine = this.world.f[0].move
     if (cmd === 'block') return this.choices.some((c) => c.id === 'wait') ? 'wait' : 'block'
     if (cmd === 'wait') return this.choices.some((c) => c.id === 'wait') ? 'wait' : null
+    if (cmd === 'crouch') return this.situation !== 'incoming' ? null : back ? 'matrix' : 'duck'
+    if (cmd === 'jump' || (cmd === 'dodge' && !side && !back)) return this.situation === 'incoming' ? 'jump' : null
     if (cmd === 'dodge') return side && !back ? 'dodgeSide' : 'dodgeBack'
+    if (cmd === 'special') return this.choices.some((c) => c.id === 'special') ? 'special' : null
     if (cmd === 'feint') return this.situation === 'theyBlock' ? 'cancel' : null
     if (cmd === 'jab' || cmd === 'kick') return cmd
     if (cmd === 'knife') return this.choices.some((c) => c.id === 'knife') ? 'knife' : null
-    if (cmd === 'swap' || cmd === 'special' || cmd === 'throw' || !isStrike(cmd)) return null
-    if (this.situation === 'theyBlock') return mine?.type === cmd ? 'continue' : `feint:${cmd}`
+    if (cmd === 'swap' || cmd === 'throw' || !isStrike(cmd)) return null
+    if (this.situation === 'theyBlock') return mine?.type === cmd ? 'continue' : heavy ? `feint:${cmd}:heavy` : `feint:${cmd}`
     const already = attacking(this.world.f[0])
     // Thrown weapons can be countered with anything, and thrown knives have only one attack.
     const only = (kind: string) => this.choices.filter((c) => c.id.startsWith(kind))
-    const pickOne = (kind: 'counter' | 'attack') => (only(kind).length === 1 ? only(kind)[0].id : (`${kind}:${cmd}` as PlanId))
+    const pickOne = (kind: 'counter' | 'attack') => (only(kind).length === 1 ? only(kind)[0].id : (`${kind}:${cmd}${heavy ? ':heavy' : ''}` as PlanId))
     return pickOne(this.situation === 'incoming' && (blocking || already) ? 'counter' : 'attack')
   }
 
@@ -361,15 +397,10 @@ export class Session {
     if (this.state !== 'frozen') return
     // On your own turn, running out of time just means you waited.
     if (!id && this.choices.some((c) => c.id === 'wait')) id = 'wait'
-    let ranked = this.ranked
-    if (id && !ranked.some((r) => r.plan.id === id)) {
-      const label = id.startsWith('attack:') ? `Swing ${id.slice(7)} without blocking` : id === 'dodgeSide' ? 'Dodge sideways' : id
-      ranked = [...ranked, ...rank(this.world, this.brain, [{ id, label }])].sort((a, b) => b.score - a.score)
-    }
+    const ranked = rankWith(this.world, this.brain, id, this.ranked)
     const mine = ranked.find((r) => r.plan.id === id)
-    const gap = mine ? ranked[0].score - mine.score : 999
-    // Waiting is never wrong, only slower.
-    const grade: Grade = gap <= 10 ? 'best' : (gap <= 45 && mine!.score > -20) || id === 'wait' ? 'fine' : 'poor'
+    const grade = gradeOf(ranked, id)
+    this.log.choose(id, ranked, this.frozenFor)
     this.lastDecision = { situation: this.situation, chosen: mine?.plan ?? null, grade, ranked, ms: this.frozenFor }
     this.decisions.push(this.lastDecision)
     if (this.situation !== 'incoming') this.askedAt = this.world.nextId
@@ -388,7 +419,7 @@ export class Session {
   }
 
   enemyName() { return weaponOf(this.world.f[1]).name }
-  enemyClass() { return CLASSES[this.world.f[1].cls!].name }
+  enemyClass() { return this.world.f[1].sub ?? CLASSES[this.world.f[1].cls!].name }
 }
 
 const round = (x: number) => Math.round(x * 100) / 100

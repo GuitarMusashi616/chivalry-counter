@@ -2,7 +2,7 @@
 // allow: chaining combos when unblocked, riposting when it blocks you, and
 // starting fresh otherwise. State is plain data so it can be cloned and replayed.
 import {
-  DT, attacking, canFeint, faceInput, hasInitiative, impactEta, isLive, noInput, weaponOf,
+  DT, attacking, canFeint, canTackle, isRunning, faceInput, hasInitiative, impactEta, isLive, noInput, weaponOf,
   type Input, type World,
 } from './sim'
 import { dist } from './geometry'
@@ -29,6 +29,10 @@ export interface Defence {
   kickHeld?: number
   /** Chance to block the follow-up after you land a hit, if higher than `block`. */
   guardFollow?: number
+  /** Chance to keep holding block into a kick. Unset: the calibrated chances. */
+  holdKick?: number
+  /** Chance that a feint catches it still countering the old attack. */
+  fooled?: number
 }
 export interface Brain {
   rng: number
@@ -42,18 +46,22 @@ export interface Brain {
   /** Preferred distance; null means just inside its own reach. */
   gap: number | null
   strafe: number
-  plan: { id: number; act: 'block' | 'counter' | 'none' }
+  plan: { id: number; act: 'block' | 'counter' | 'none'; type?: Strike }
   /** Block (by start time) it has already decided whether to kick. */
   judged: number
   /** What it does when you have the initiative, decided once per hit you land. */
   yielded: number
   reply: 'wait' | 'jab' | 'gamble'
+  /** How long you have been crouched: it lowers its aim once it has noticed. */
+  low: number
+  /** Has it decided what to do with this run-up? */
+  rushed: boolean
 }
 
 export function makeBrain(intents: Intent[], defence: Defence, seed: number, gap: number | null = null): Brain {
   return {
     rng: seed >>> 0, intents, next: 0, current: null, pending: false, lastId: -1, busyAt: 0,
-    defence, gap, strafe: 0, plan: { id: -1, act: 'none' }, judged: -1, yielded: -1, reply: 'wait',
+    defence, gap, strafe: 0, plan: { id: -1, act: 'none' }, judged: -1, yielded: -1, reply: 'wait', low: 0, rushed: false,
   }
 }
 export const cloneBrain = (b: Brain): Brain => ({
@@ -93,7 +101,9 @@ export function think(w: World, b: Brain, i = 1): Input {
   const drag = attacking(me) && b.current?.drag && me.move!.type === b.current.type &&
     (me.phase === 'release' || (me.phase === 'windup' && me.t > me.dur * 0.4)) ? b.current.drag : 0
   const yawBias = me.move?.type === 'slash' ? -drag * 0.95 * (me.move.alt ? -1 : 1) : 0
-  const pitch = me.move?.type === 'overhead' ? drag * 0.42 : 0
+  b.low = them.duck > 0.5 ? b.low + DT : 0
+  const down = b.low > 300 ? -Math.atan2(42, Math.max(80, dist(me, them))) : 0
+  const pitch = (me.move?.type === 'overhead' ? drag * 0.42 : 0) + down
   inp.dyaw = faceInput(me, them, yawBias, drag ? 340 : attacking(me) ? 200 : 420)
   inp.dpitch = (pitch - me.pitch) * (drag ? 0.12 : 0.05)
   footwork(w, b, inp, i)
@@ -118,8 +128,11 @@ export function think(w: World, b: Brain, i = 1): Input {
       const d = b.defence
       // Someone already behind a block tends to stay there when the attack changes,
       // and only sometimes recognises a kick in time to let go.
-      if (me.blocking && m.feinted) b.plan = { id: m.id, act: m.type !== 'kick' || roll < 0.85 ? 'block' : 'none' }
-      else b.plan = { id: m.id, act: m.type === 'kick' ? 'none' : roll < d.counter && isStrike(m.type) ? 'counter' : roll < d.counter + Math.max(d.block, m.origin === 'combo' ? d.guardFollow ?? 0.8 : 0) ? 'block' : 'none' }
+      if (m.type === 'kick') b.plan = { id: m.id, act: me.blocking && roll < (d.holdKick ?? holdChance(w, i)) ? 'block' : 'none' }
+      else if (me.blocking && m.feinted) {
+        const old = b.plan.type
+        b.plan = b.plan.act === 'counter' && old && old !== m.type && roll < (d.fooled ?? 0.5) ? { id: m.id, act: 'counter', type: old } : { id: m.id, act: 'block' }
+      } else b.plan = { id: m.id, type: isStrike(m.type) ? m.type : undefined, act: roll < d.counter && isStrike(m.type) ? 'counter' : roll < d.counter + Math.max(d.block, m.origin === 'combo' ? d.guardFollow ?? 0.8 : 0) ? 'block' : 'none' }
     }
     // Letting go of a block takes as long to decide as raising one.
     const seen = w.t - m.startedAt >= b.defence.reaction
@@ -129,11 +142,12 @@ export function think(w: World, b: Brain, i = 1): Input {
     }
     if (b.plan.act !== 'none' && (me.blocking || seen)) {
       inp.block = true
-      if (b.plan.act === 'counter' && me.blocking && impactEta(them, me) <= 260) press(m.type)
+      if (b.plan.act === 'counter' && me.blocking && impactEta(them, me) <= 260) press(b.plan.type ?? m.type)
       return inp
     }
   }
 
+  if (rush(w, b, inp, i)) return inp
   const want = b.intents[b.next]
   // A fresh opponent squares up before swinging.
   if (me.phase === 'down') b.busyAt = w.t + 500
@@ -151,6 +165,25 @@ export function think(w: World, b: Brain, i = 1): Input {
     b.pending = true
   }
   return inp
+}
+
+/** How likely someone is to stay behind their block when they see a kick coming. */
+export const holdChance = (w: World, i: number) =>
+  (w.t - w.f[i].blockSince >= 600 ? rules.kickHoldLong : rules.kickHoldFresh) / 100
+
+/** At a full run it sometimes opens with its class's running attack instead of a normal swing. */
+function rush(w: World, b: Brain, inp: Input, i: number): boolean {
+  const me = w.f[i], them = w.f[1 - i]
+  if (!isRunning(me)) { b.rushed = false; return false }
+  if (b.rushed || b.gap !== null || !b.intents[b.next] || !me.cls) return false
+  const d = dist(me, them)
+  if (d > (me.cls === 'vanguard' ? rules.leapDistance + 120 : 420)) return false
+  b.rushed = true
+  if (random(b) > 0.65) return false
+  if (canTackle(me) && !them.blocking && (me.cls === 'knight' || random(b) < 0.5)) inp.presses.push({ cmd: 'kick' })
+  else if (me.cls !== 'knight') inp.presses.push({ cmd: 'special' })
+  else return false
+  return true
 }
 
 /** You just hit it, so it is your turn: mostly it waits for your follow-up, sometimes it jabs or swings anyway. */

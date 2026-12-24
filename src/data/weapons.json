@@ -102,6 +102,30 @@
     "staminaDamage": 19.5,
     "staminaCost": 22.5
    },
+   "sprintAttack": {
+    "holding": 0,
+    "windup": 600,
+    "release": 400,
+    "recovery": 1000,
+    "combo": 225,
+    "riposte": 600,
+    "thwack": 400,
+    "damage": 65,
+    "staminaDamage": 19.5,
+    "staminaCost": 15
+   },
+   "sprintCharge": {
+    "holding": 0,
+    "windup": -1,
+    "release": -1,
+    "recovery": -1,
+    "combo": 200,
+    "riposte": -1,
+    "thwack": -1,
+    "damage": 50,
+    "staminaDamage": 15,
+    "staminaCost": 10
+   },
    "throw": {
     "holding": 400,
     "windup": 550,
@@ -215,6 +239,30 @@
     "damage": 80,
     "staminaDamage": 24,
     "staminaCost": 22.5
+   },
+   "sprintAttack": {
+    "holding": 0,
+    "windup": 600,
+    "release": 400,
+    "recovery": 1000,
+    "combo": 200,
+    "riposte": 600,
+    "thwack": 400,
+    "damage": 80,
+    "staminaDamage": 24,
+    "staminaCost": 15
+   },
+   "sprintCharge": {
+    "holding": 0,
+    "windup": -1,
+    "release": -1,
+    "recovery": -1,
+    "combo": 200,
+    "riposte": -1,
+    "thwack": -1,
+    "damage": 50,
+    "staminaDamage": 15,
+    "staminaCost": 10
    },
    "throw": {
     "holding": 400,
@@ -330,6 +378,30 @@
     "staminaDamage": 30,
     "staminaCost": 22.5
    },
+   "sprintAttack": {
+    "holding": 0,
+    "windup": 600,
+    "release": 400,
+    "recovery": 1000,
+    "combo": 200,
+    "riposte": 600,
+    "thwack": 400,
+    "damage": 65,
+    "staminaDamage": 24.375,
+    "staminaCost": 15
+   },
+   "sprintCharge": {
+    "holding": 0,
+    "windup": -1,
+    "release": -1,
+    "recovery": -1,
+    "combo": 200,
+    "riposte": -1,
+    "thwack": -1,
+    "damage": 40,
+    "staminaDamage": 15,
+    "staminaCost": 10
+   },
    "throw": {
     "holding": 400,
     "windup": 650,
@@ -443,6 +515,30 @@
     "damage": 65,
     "staminaDamage": 24.375,
     "staminaCost": 22.5
+   },
+   "sprintAttack": {
+    "holding": 0,
+    "windup": 600,
+    "release": 400,
+    "recovery": 1000,
+    "combo": 225,
+    "riposte": 600,
+    "thwack": 400,
+    "damage": 65,
+    "staminaDamage": 24.375,
+    "staminaCost": 15
+   },
+   "sprintCharge": {
+    "holding": 0,
+    "windup": -1,
+    "release": -1,
+    "recovery": -1,
+    "combo": 200,
+    "riposte": -1,
+    "thwack": -1,
+    "damage": 45,
+    "staminaDamage": 16.875,
+    "staminaCost": 10
    },
    "throw": {
     "holding": 400,
@@ -558,6 +654,30 @@
     "staminaDamage": 27,
     "staminaCost": 22.5
    },
+   "sprintAttack": {
+    "holding": 0,
+    "windup": 600,
+    "release": 400,
+    "recovery": 1000,
+    "combo": 200,
+    "riposte": 600,
+    "thwack": 400,
+    "damage": 90,
+    "staminaDamage": 27,
+    "staminaCost": 15
+   },
+   "sprintCharge": {
+    "holding": 0,
+    "windup": -1,
+    "release": -1,
+    "recovery": -1,
+    "combo": 200,
+    "riposte": -1,
+    "thwack": -1,
+    "damage": 55,
+    "staminaDamage": 16.5,
+    "staminaCost": 10
+   },
    "throw": {
     "holding": 400,
     "windup": 600,
@@ -672,6 +792,30 @@
     "staminaDamage": 26.400000000000002,
     "staminaCost": 22.5
    },
+   "sprintAttack": {
+    "holding": 0,
+    "windup": 600,
+    "release": 500,
+    "recovery": 1000,
+    "combo": 200,
+    "riposte": 600,
+    "thwack": 500,
+    "damage": 75,
+    "staminaDamage": 24.750000000000004,
+    "staminaCost": 15
+   },
+   "sprintCharge": {
+    "holding": 0,
+    "windup": -1,
+    "release": -1,
+    "recovery": -1,
+    "combo": 200,
+    "riposte": -1,
+    "thwack": -1,
+    "damage": 40,
+    "staminaDamage": 13.200000000000001,
+    "staminaCost": 10
+   },
    "throw": {
     "holding": 400,
     "windup": 550,
@@ -785,6 +929,30 @@
     "damage": 85,
     "staminaDamage": 28.05,
     "staminaCost": 22.5
+   },
+   "sprintAttack": {
+    "holding": 0,
+    "windup": 600,
+    "release": 400,
+    "recovery": 1000,
+    "combo": 200,
+    "riposte": 600,
+    "thwack": 400,
+    "damage": 70,
+    "staminaDamage": 23.1,
+    "staminaCost": 15
+   },
+   "sprintCharge": {
+    "holding": 0,
+    "windup": -1,
+    "release": -1,
+    "recovery": -1,
+    "combo": 200,
+    "riposte": -1,
+    "thwack": -1,
+    "damage": 40,
+    "staminaDamage": 13.200000000000001,
+    "staminaCost": 10
    },
    "throw": {
     "holding": 400,
@@ -918,6 +1086,30 @@
     "staminaDamage": 37.5,
     "staminaCost": 22.5
    },
+   "sprintAttack": {
+    "holding": 0,
+    "windup": 600,
+    "release": 400,
+    "recovery": 1000,
+    "combo": 200,
+    "riposte": 600,
+    "thwack": 400,
+    "damage": 80,
+    "staminaDamage": 30,
+    "staminaCost": 15
+   },
+   "sprintCharge": {
+    "holding": 0,
+    "windup": -1,
+    "release": -1,
+    "recovery": -1,
+    "combo": 200,
+    "riposte": -1,
+    "thwack": -1,
+    "damage": 55,
+    "staminaDamage": 20.625,
+    "staminaCost": 10
+   },
    "throw": {
     "holding": 400,
     "windup": 700,
@@ -1031,6 +1223,30 @@
     "damage": 70,
     "staminaDamage": 26.25,
     "staminaCost": 22.5
+   },
+   "sprintAttack": {
+    "holding": 0,
+    "windup": 600,
+    "release": 400,
+    "recovery": 1000,
+    "combo": 225,
+    "riposte": 600,
+    "thwack": 400,
+    "damage": 50,
+    "staminaDamage": 18.75,
+    "staminaCost": 15
+   },
+   "sprintCharge": {
+    "holding": 0,
+    "windup": -1,
+    "release": -1,
+    "recovery": -1,
+    "combo": 200,
+    "riposte": -1,
+    "thwack": -1,
+    "damage": 40,
+    "staminaDamage": 15,
+    "staminaCost": 10
    },
    "throw": {
     "holding": 400,
@@ -1146,6 +1362,30 @@
     "staminaDamage": 21,
     "staminaCost": 22.5
    },
+   "sprintAttack": {
+    "holding": 0,
+    "windup": 600,
+    "release": 300,
+    "recovery": 1000,
+    "combo": 225,
+    "riposte": 600,
+    "thwack": 300,
+    "damage": 70,
+    "staminaDamage": 21,
+    "staminaCost": 15
+   },
+   "sprintCharge": {
+    "holding": 0,
+    "windup": -1,
+    "release": -1,
+    "recovery": -1,
+    "combo": 200,
+    "riposte": -1,
+    "thwack": -1,
+    "damage": 50,
+    "staminaDamage": 15,
+    "staminaCost": 10
+   },
    "throw": {
     "holding": 400,
     "windup": 550,
@@ -1259,6 +1499,30 @@
     "damage": 100,
     "staminaDamage": 30,
     "staminaCost": 22.5
+   },
+   "sprintAttack": {
+    "holding": 0,
+    "windup": 600,
+    "release": 400,
+    "recovery": 1000,
+    "combo": 200,
+    "riposte": 600,
+    "thwack": 400,
+    "damage": 100,
+    "staminaDamage": 30,
+    "staminaCost": 15
+   },
+   "sprintCharge": {
+    "holding": 0,
+    "windup": -1,
+    "release": -1,
+    "recovery": -1,
+    "combo": 200,
+    "riposte": -1,
+    "thwack": -1,
+    "damage": 60,
+    "staminaDamage": 18,
+    "staminaCost": 10
    },
    "throw": {
     "holding": 800,
@@ -1374,6 +1638,30 @@
     "staminaDamage": 30,
     "staminaCost": 22.5
    },
+   "sprintAttack": {
+    "holding": 0,
+    "windup": 600,
+    "release": 400,
+    "recovery": 1000,
+    "combo": 225,
+    "riposte": 600,
+    "thwack": 400,
+    "damage": 80,
+    "staminaDamage": 30,
+    "staminaCost": 15
+   },
+   "sprintCharge": {
+    "holding": 0,
+    "windup": -1,
+    "release": -1,
+    "recovery": -1,
+    "combo": 200,
+    "riposte": -1,
+    "thwack": -1,
+    "damage": 55,
+    "staminaDamage": 20.625,
+    "staminaCost": 10
+   },
    "throw": {
     "holding": 400,
     "windup": 650,
@@ -1386,6 +1674,20 @@
     "staminaDamage": 13.125,
     "staminaCost": 17.5
    }
+  }
+ },
+ "shields": {
+  "light": {
+   "bash": 20,
+   "throw": 40
+  },
+  "medium": {
+   "bash": 15,
+   "throw": 35
+  },
+  "heavy": {
+   "bash": 10,
+   "throw": 30
   }
  }
 }

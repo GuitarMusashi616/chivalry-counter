@@ -91,7 +91,7 @@ export const DRILLS: Drill[] = [
     blurb: 'Start a slash. If they raise block, feint into a kick, then hit the stunned opponent. If not, follow through.',
     goal: 'Land a kick on a held block, then a hit',
     build: (r, n) => times(n, () => strike(r, 1600)),
-    defence: { block: 0.75, counter: 0, reaction: 170 },
+    defence: { block: 0.75, counter: 0, reaction: 170, holdKick: 0.85 },
     passed: (s) => s.kickStuns >= 1 && s.dealt >= 20,
     done: (s, n) => s.kickStuns >= n && s.dealt >= n * 20,
   },
@@ -141,6 +141,6 @@ export interface Style {
 export const STYLES: Style[] = [
   { id: 'aggressive', name: 'Aggressor', blurb: 'Rarely defends, never stops swinging.', defence: { block: 0.2, counter: 0.05, reaction: 260, kickHeld: 0.5, guardFollow: 0.4 }, next: (r) => mixed(r, pick(r, [0, 0, 100]), 0.15, 0.35, 0.05) },
   { id: 'feinter', name: 'Trickster', blurb: 'Most attacks are not what they look like.', defence: { block: 0.5, counter: 0.1, reaction: 230, kickHeld: 0.7 }, next: (r) => mixed(r, pick(r, [0, 200, 500]), 0.65, 0.1, 0.1) },
-  { id: 'turtle', name: 'Turtle', blurb: 'Blocks nearly everything and ripostes. Bring kicks.', defence: { block: 0.9, counter: 0, reaction: 180, kickHeld: 0.5 }, next: (r) => mixed(r, pick(r, [900, 1500]), 0.1, 0.2, 0.1) },
+  { id: 'turtle', name: 'Turtle', blurb: 'Blocks nearly everything and ripostes. Bring kicks.', defence: { block: 0.9, counter: 0, reaction: 180, kickHeld: 0.5, holdKick: 0.8 }, next: (r) => mixed(r, pick(r, [900, 1500]), 0.1, 0.2, 0.1) },
   { id: 'counter', name: 'Duellist', blurb: 'Counters your attack type. Feint to beat it.', defence: { block: 0.3, counter: 0.55, reaction: 210, kickHeld: 0.7 }, next: (r) => mixed(r, pick(r, [200, 500, 900]), 0.35, 0.2, 0.1) },
 ]

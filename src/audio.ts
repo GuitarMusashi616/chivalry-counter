@@ -58,7 +58,10 @@ export function playEvents(events: SimEvent[]) {
       case 'blocked': case 'guarded': clang(420, 0.2); hiss(3000, 1, 80, 0.3); break
       case 'countered': clang(690, 0.24); hiss(4200, 1, 90, 0.3); break
       case 'hit': tone('sine', 150, 45, 200, 0.7); hiss(500, 0.7, 130, 0.5); break
-      case 'stunned': if (e.cause === 'kick') tone('sine', 95, 38, 300, 0.8); break
+      case 'shieldBreak': hiss(420, 0.6, 260, 0.7, 0.5); tone('square', 190, 60, 180, 0.25); break
+      case 'jump': hiss(500, 0.8, 110, 0.1, 1.5); break
+      case 'crouch': hiss(300, 0.8, 90, 0.07, 0.6); break
+      case 'stunned': if (e.cause === 'kick' || e.cause === 'tackle') tone('sine', 95, 38, 300, 0.8); break
     }
   }
 }
