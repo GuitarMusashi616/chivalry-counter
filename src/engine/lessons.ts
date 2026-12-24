@@ -91,6 +91,20 @@ export const LESSONS: Lesson[] = [
     length: 2400, expect: [['countered', 1], ['hit', 0]],
   },
   {
+    id: 'rally', title: 'Counter their counter', keys: 'Block again, then match the new swing',
+    body: [
+      'A counter or riposte is still an attack, so it can be blocked, riposted or countered like any other. Two good players can trade counters for a long time.',
+      'When yours is stopped you cannot swing, but your block comes back in about a third of a second, just before their answer lands. Raise it and match the type they are throwing, which is normally the one you just threw.',
+      'Each counter that catches pays for itself, so whoever only blocks and ripostes runs out of stamina first. To break the rhythm, feint your counter to another type, or drag it so their protection runs out.',
+    ],
+    cues: [
+      { t: 200, who: THEM, press: 'stab' }, { t: 480, who: YOU, block: true }, { t: 700, who: YOU, press: 'stab' }, { t: 720, who: YOU, block: false },
+      { t: 1100, who: THEM, block: true }, { t: 1240, who: THEM, press: 'stab' }, { t: 1260, who: THEM, block: false },
+      { t: 1600, who: YOU, block: true }, { t: 1760, who: YOU, press: 'stab' }, { t: 1780, who: YOU, block: false },
+    ],
+    length: 3000, expect: [['countered', 1], ['countered', 0], ['countered', 1], ['hit', 0]],
+  },
+  {
     id: 'early', title: 'Why counters fail', keys: 'The same input, pressed too soon',
     body: [
       'The type is right here, but the press comes at the start of a heavy. The protection has gone by the time the hit arrives.',

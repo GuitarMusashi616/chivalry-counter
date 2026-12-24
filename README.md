@@ -29,13 +29,13 @@ In Drill, Decide and Spar you pick the opponent's weapon, subclass and shield, a
 
 ## Playing on a phone or controller
 
-Drag the left stick to move and swipe open space to aim. Slide your thumb on Slash, Over or Stab to aim during a swing. Hold an attack for a heavy, or hold Block while tapping an attack to counter. Landscape gives you more room.
+Drag the left stick to move and swipe open space to aim. Slide your thumb on Slash, Over or Stab to aim during a swing. Hold an attack for a heavy, or hold Block while tapping an attack to counter. In Decide, tap your answer from the list. Landscape gives you more room.
 
 Press a button on a connected standard gamepad to activate it. Settings lists the [Chivalry 2 console bindings](https://outsidergaming.com/chivalry-2-complete-controls-guide-for-ps4-ps5-xbox-one-and-xbox-series-xs/) for supported actions. D-pad down throws a knife and D-pad up waits in Decide.
 
 ## Online setup
 
-Use HTTPS or localhost. Rooms use Silo Rush’s public MQTT test brokers and encrypted room messages. WebRTC carries gameplay when available and can expose peer IPs. Public brokers are best effort. The host simulates combat at normal speed with their calibration. Keep both tabs active. The menu does not pause an online match.
+Use HTTPS or localhost. Rooms use Silo Rush’s public MQTT test brokers and encrypted room messages. WebRTC carries gameplay when available and can expose peer IPs. Public brokers are best effort. The host simulates combat at normal speed with their calibration. The host's window can be hidden or covered on a computer, but a phone that is hosting has to keep the page open. The menu does not pause an online match.
 
 For local testing open two windows with `?net=local`. Set `VITE_MQTT_BROKERS` or `VITE_STUN` to comma-separated URLs, or `VITE_NET_DIRECT=off` to disable WebRTC.
 
@@ -47,7 +47,9 @@ Class health, stamina, speed and damage bonuses are in `src/engine/classes.ts`, 
 
 Leaping strike, sprint charge and tackle damage and stamina are game data. The table does not name the leap, so matching its `SprintAttack` row to the vanguard and `SprintCharge` to the footman is a reading of the [patch notes](https://chivalry2.com/2021/08/10/update-house-galencourt/). Charge and tackle timings, crouch, jump, sprint build-up and all shield durability and stamina figures are estimates: nobody publishes them.
 
-Crouching under slashes and the backwards "matrix" lean are described by the [developers](https://chivalry2.com/2022/03/24/advanced-combat-twitch-stream-recap/). Whether a swing already charging as a heavy can be feinted is disputed; the trainer says no, and Calibration changes it.
+Crouching under slashes and the backwards "matrix" lean are described by the [developers](https://chivalry2.com/2022/03/24/advanced-combat-twitch-stream-recap/). The [wiki](https://chivalry.wiki.gg/wiki/Combat_(Chivalry_II)) says ripostes and counters can still be blocked, and does not say whether a counter can be countered. A [2026 combat guide](https://www.youtube.com/watch?v=3WyuBlugHpg&t=138s) shows it: a stab is countered with a stab, and that counter is countered with another. The opponents here do the same. How often they do it is an estimate.
+
+Whether a swing already charging as a heavy can be feinted is disputed; the trainer says no, and Calibration changes it.
 
 Everything else is in `src/engine/rules.ts`, where each value is labelled game data, wiki, player, video or estimate. Settings > Calibration shows and edits them.
 

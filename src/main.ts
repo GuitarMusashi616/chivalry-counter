@@ -24,6 +24,7 @@ import { Readout, foeAction, moveName, shield } from './readout'
 
 import { Devices, touch } from './devices'
 import { Room, createSeal } from './net/room'
+import { startTicker } from './net/ticker'
 import { cleanCode, isCode, newCode } from './net/seal'
 import type { Loadout } from './engine/weapons'
 
@@ -39,8 +40,10 @@ const devices = new Devices(controls, delta => {
 })
 let room: Room | undefined
 let attempt = 0
+let stopTicker: (() => void) | undefined
 function leaveRoom(reason = '') {
   attempt++
+  stopTicker?.()
   room?.close()
   room = undefined
   if (session) quit()
@@ -60,6 +63,8 @@ async function connect(host: boolean) {
   try {
     const seal = await createSeal(code)
     if (id !== attempt) return
+    stopTicker?.()
+    stopTicker = startTicker(background)
     room = new Room(host, seal, prefs.loadout, begin, leaveRoom, text => status.textContent = text)
   } catch (err) {
     if (id === attempt) leaveRoom(String(err))
@@ -102,6 +107,8 @@ let toast: { text: string; tone: string; until: number } | null = null
 let readout = new Readout()
 /** Set while the browser is switching to or from fullscreen, which can briefly drop the mouse. */
 let starting = false
+/** A finished round has given the mouse back so you can click its buttons. */
+let released = false
 
 const key = (a: Action) => `<kbd>${keyOf(a)}</kbd>`
 const keyOf = (a: Action) => touch ? ACTION_NAMES[a].split(' (')[0] : keyName(mainKey(controls.binds[a]))
@@ -123,7 +130,8 @@ function keysFor(id: PlanId): string {
     case 'cancel': return key('feint')
     case 'stepBack': return key('back')
     case 'dodgeBack': return `${key('back')} + ${key('dodge')}`
-    case 'dodgeSide': return `${key('right')} + ${key('dodge')}`
+    case 'dodgeLeft': return `${key('left')} + ${key('dodge')}`
+    case 'dodgeRight': return `${key('right')} + ${key('dodge')}`
     case 'block': return `hold ${key('block')}`
     case 'wait': return key('wait')
     case 'knife': return key('knife')
@@ -215,7 +223,7 @@ function page(): string {
         <div id="lobby">${myGear()}<button class="go" data-act="host">Host room</button>
         <label class="field">Room code<input id="code" maxlength="7" autocomplete="off" autocapitalize="characters" placeholder="ABC123"></label>
         <button class="quiet" data-act="join">Join room</button></div>
-        <p id="status" role="status"></p><p class="lead">Uses public test servers. Direct connections can reveal your IP to your opponent. The host's combat rules apply. Opening the menu leaves the duel running.</p>`
+        <p id="status" role="status"></p><p class="lead">Uses public test servers. Direct connections can reveal your IP to your opponent. The host's combat rules apply. Opening the menu leaves the duel running. The host can switch windows, but on a phone the host has to keep the page open.</p>`
     case 'armory': return ''
     case 'learn':
       return `<div class="lesson" id="lesson"></div><ul class="rows">${LESSONS.map((l) => `<li><button data-lesson="${l.id}" aria-current="${prefs.lesson === l.id}"><b>${l.title}</b></button></li>`).join('')}</ul>`
@@ -228,7 +236,7 @@ function page(): string {
           <div class="field" style="justify-content:end;gap:8px">${check('adapt', 'Adjust difficulty for me')}${check('autoFace', 'Turn toward them for me')}</div>
         </div>${drillList()}`
     case 'decide':
-      return `<p class="lead">A fight that freezes at every choice. Press the move you would make; it plays out, then stops at the next one. Tap an attack for a light, hold it for a heavy. You still aim with the mouse, even while it is frozen.</p>
+      return `<p class="lead">A fight that freezes at every choice. Press the move you would make; it plays out, then stops at the next one. ${touch ? 'Tap your answer from the list. Swipe to aim, even while it is frozen.' : 'Tap an attack for a light, hold it for a heavy. You still aim with the mouse, even while it is frozen.'}</p>
         <div class="fields">${gear()}
           ${select('until', 'Keep going until', [['death', 'One of you goes down'], ['string', 'Their string of attacks ends']])}
           ${prefs.until === 'string' ? slider('length', 'Attacks in a row', 1, 8, 1, SHOW.length!) : startPicker()}
@@ -259,7 +267,7 @@ function settingsPage() {
     <p>Left stick moves, right stick looks. Hold L3 for alternate attacks. Tap R3 to jab or hold to crouch.</p>
     <p>RT/R2 slashes, LT/L2 blocks. LB/L1 swings overhead, RB/R1 stabs. Press both bumpers to throw. Hold an attack for a heavy.</p>
     <p>A/× jumps, dodges while moving, or continues, B/○ kicks, X/□ cancels, Y/△ attacks with special. D-pad left/right cycles weapons, down throws a knife, up waits in Decide. View or touchpad changes camera. Menu pauses.</p>
-    <h2>Touch</h2><p>Move with the left stick. Drag open space or slide on an attack to aim. Hold Block and tap a matching attack to counter. Hold an attack for a heavy. Rotate to landscape for more space.</p>
+    <h2>Touch</h2><p>Move with the left stick. Drag open space or slide on an attack to aim. Hold Block and tap a matching attack to counter. Hold an attack for a heavy. In Decide, tap your answer from the list. Rotate to landscape for more space.</p>
     <h2>Controls</h2>
     <p class="lead">Click a key, then press the new key, mouse button or wheel direction. Backspace clears it and Esc leaves it. Each control can have two.</p>
     <p class="bindnote" id="bindnote" aria-live="polite">${bindNote}</p>
@@ -289,7 +297,7 @@ function settingsPage() {
 
 function foot() {
   if (prefs.tab === 'online' || prefs.tab === 'learn' || prefs.tab === 'settings' || prefs.tab === 'armory') return ''
-  return `<div class="foot"><button class="go" data-act="start">Start</button><button class="quiet" data-act="fullscreen">Fullscreen</button><p>${controls.binds.crouch.includes('ControlLeft') ? 'In a window, crouching while walking forward is Ctrl+W, which closes the tab. The browser will ask first. Fullscreen in Chrome or Edge avoids it, or rebind crouch in Settings.' : `Esc pauses, and ${keyOf('camera')} switches between first and third person.`}</p></div>`
+  return `<div class="foot"><button class="go" data-act="start">Start</button><button class="quiet" data-act="fullscreen">Fullscreen</button><p>${touch ? '' : controls.binds.crouch.includes('ControlLeft') ? 'In a window, crouching while walking forward is Ctrl+W, which closes the tab. The browser will ask first. Fullscreen in Chrome or Edge avoids it, or rebind crouch in Settings.' : `Esc pauses, and ${keyOf('camera')} switches between first and third person.`}</p></div>`
 }
 
 menu.addEventListener('click', (e) => {
@@ -365,7 +373,7 @@ menu.addEventListener('input', (e) => {
 // ---------- Learn ----------
 
 const TRY: Record<string, string> = {
-  block: 'pressure', riposte: 'riposte', counter: 'counter', early: 'pressure', heavy: 'pressure', feint: 'feintkick', counterfeint: 'feints',
+  block: 'pressure', riposte: 'riposte', counter: 'counter', rally: 'counter', early: 'pressure', heavy: 'pressure', feint: 'feintkick', counterfeint: 'feints',
   kick: 'feintkick', kickfail: 'feints', jab: 'jab', combo: 'pressure', dodge: 'whiff', duck: 'whiff', matrix: 'whiff', jump: 'feints', running: 'mix', shield: 'pressure', throw: 'knives', initiative: 'mix', accel: 'tempo', drag: 'tempo', double: 'feints', phases: 'counter', alt: 'counter',
 }
 
@@ -406,6 +414,7 @@ function begin(opponent?: Loadout) {
   const mode = opponent ? 'spar' : prefs.tab as Mode
   const kit = opponent ? LOADOUTS.find(l => l.id === prefs.loadout) ?? LOADOUTS[0] : myKit()
   const untilDeath = mode === 'decide' && prefs.until === 'death'
+  released = false
   session = new Session({
     mode, opponent, drill: DRILLS.find((d) => d.id === prefs.drill) ?? DRILLS[0], style: STYLES.find((s) => s.id === prefs.style) ?? STYLES[0],
     loadout: kit, enemyWeapon: prefs.enemy, enemyClass: prefs.enemyClass, enemyShield: prefs.enemyShield === 'none' ? null : prefs.enemyShield,
@@ -437,7 +446,7 @@ async function resume() {
   controls.held.clear()
   controls.dx = controls.dy = 0
   canvas.focus()
-  if (!touch && !room) await lockPointer(canvas)
+  if (!touch && !room && !released) await lockPointer(canvas)
 }
 let pausedAt = 0
 function pause() {
@@ -459,7 +468,7 @@ function pause() {
 function openRecap() {
   if (!session || room || session.state !== 'review' || recap) return
   recap = new RecapView(session, scene, {
-    again: () => { closeRecap(); session!.start(false); sheetKey = 'recap'; readout = new Readout(); toast = null; void resume() },
+    again: () => { closeRecap(); released = false; session!.start(false); sheetKey = 'recap'; readout = new Readout(); toast = null; void resume() },
     leave: () => { closeRecap(); quit() },
     drill: (id) => { closeRecap(); prefs.tab = 'drill'; prefs.drill = id; save(); quit(); $(`[data-drill="${id}"]`).scrollIntoView({ block: 'center' }) },
   })
@@ -476,6 +485,8 @@ function closeRecap() {
   hud.hidden = false
 }
 function quit() {
+  released = false
+  stopTicker?.()
   room?.close()
   room = undefined
   session = null
@@ -491,6 +502,8 @@ function quit() {
   renderMenu()
 }
 hud.addEventListener('click', (e) => {
+  const plan = (e.target as HTMLElement).closest<HTMLElement>('[data-plan]')?.dataset.plan
+  if (plan) return void session?.choose(plan as PlanId, true)
   const act = (e.target as HTMLElement).closest<HTMLElement>('[data-hud]')?.dataset.hud
   if (act === 'next') controls.onKey('Space')
   else if (act === 'retry') controls.onKey('Enter')
@@ -499,9 +512,9 @@ hud.addEventListener('click', (e) => {
   else if (act === 'recap') openRecap()
   else if (act === 'resume' || (!touch && (e.target as HTMLElement).classList.contains('paused'))) void resume()
 })
-document.addEventListener('pointerlockchange', () => { if (!document.pointerLockElement && session && !paused && !starting && !recap) pause() })
-addEventListener('blur', () => { if (session && !starting && !recap) pause() })
-controls.onClick = () => { if (session && !paused && !starting && !document.pointerLockElement) void lockPointer(canvas) }
+document.addEventListener('pointerlockchange', () => { if (!document.pointerLockElement && session && !paused && !starting && !recap && !released) pause() })
+addEventListener('blur', () => { if (session && !starting && !recap && !released) pause() })
+controls.onClick = () => { if (session && !paused && !starting && !released && !touch && !document.pointerLockElement) void lockPointer(canvas) }
 
 controls.onKey = (code) => {
   if (!session) return false
@@ -533,7 +546,7 @@ let swing: { cmd: Strike; action: Action; at: number; heldFrom: number; blocking
 let crouchFrom = 0
 function decide(cmd: Parameters<Session['planFor']>[0], blocking = controls.is('block'), heavy = false) {
   const s = session!
-  const id = s.planFor(cmd, blocking, controls.is('back') || devices.y > .3, Math.abs(devices.x) > .3 || controls.is('left') || controls.is('right'), heavy)
+  const id = s.planFor(cmd, blocking, controls.is('back') || devices.y > .3, (controls.is('right') || devices.x > .3 ? 1 : 0) - (controls.is('left') || devices.x < -.3 ? 1 : 0), heavy)
   blockFrom = crouchFrom = 0
   backTap = s.choosing = false
   swing = null
@@ -550,6 +563,8 @@ controls.onAction = (a) => {
     prefs.pauseReview = session.o.pauseReview = !prefs.pauseReview
     return save()
   }
+  // The mouse stays yours to aim with here, so a click moves on instead of a button.
+  if (session.state === 'feedback' && a === 'slash') return session.proceed()
   const alt = controls.is('alt')
   let p: Press | null = null
   if (a === 'altSlash') p = { cmd: 'slash', alt: true }
@@ -584,7 +599,7 @@ function pollHeld(now: number) {
   if (bar) bar.style.transform = `scaleX(${held})`
   if (held >= 1) {
     blockFrom = 0
-    if (session) session.choose(session.planFor('block', true, false, false))
+    if (session) session.choose(session.planFor('block', true, false, 0))
   }
   if (session?.state !== 'frozen') { swing = null; crouchFrom = 0 }
   if (swing) {
@@ -605,6 +620,7 @@ function pollHeld(now: number) {
 }
 
 function liveInput(): Live {
+  if (released) controls.dx = controls.dy = 0
   const rad = (Math.PI * 2 * 2.54) / (prefs.cm360 * prefs.dpi)
   const axis = (p: Action, n: Action) => (controls.is(p) ? 1 : 0) - (controls.is(n) ? 1 : 0)
   return {
@@ -662,6 +678,7 @@ function updateHud(now: number) {
   set($('.center', hud), readout.html(w, now, { special: keyOf('special'), kick: keyOf('kick') }))
   updateFoe(s)
   const t = $('.toast', hud)
+  if (room && room.silence > 1500 && s.state === 'fighting') toast = { text: 'Waiting for your opponent’s connection', tone: 'bad', until: now + 300 }
   const showToast = toast && now < toast.until && s.state === 'fighting'
   t.className = `toast ${showToast ? toast!.tone : ''}`
   if (t.textContent !== (showToast ? toast!.text : '')) t.textContent = showToast ? toast!.text : ''
@@ -731,8 +748,18 @@ function updateSheet() {
   const el = $('#sheet', hud)
   el.innerHTML = s.state === 'frozen' ? frozenSheet(s) : s.state === 'feedback' ? analysis(s.lastDecision!, 'sheet') : s.state === 'review' ? reviewSheet(s) : ''
   hud.dataset.state = s.state
-  if (s.state === 'review' || s.state === 'feedback') {
-    devices.reset()
+  if (touch && s.state === 'frozen') devices.reset()
+  // Waiting on you: give the mouse back for the buttons, and take it again when the next round starts.
+  const waiting = s.waiting || (!!room && s.state === 'review')
+  if (waiting !== released) {
+    released = waiting
+    controls.held.clear()
+    if (waiting) document.exitPointerLock?.()
+    else if (!touch) void lockPointer(canvas)
+  }
+  hud.classList.toggle('free', released)
+  if (s.state === 'review' || s.state === 'feedback') devices.reset()
+  if (waiting || (touch && (s.state === 'review' || s.state === 'feedback'))) {
     el.querySelector('.sheet')?.insertAdjacentHTML('beforeend', `<div class="controls">
       <button class="go" data-hud="next">${room?.ready ? 'Waiting for opponent…' : room ? 'Rematch' : 'Continue'}</button>
       ${s.state === 'review' && !room ? '<button class="quiet" data-hud="recap">Recap</button>' : ''}
@@ -774,8 +801,10 @@ function frozenSheet(s: Session) {
     if (id === 'continue') return `${key((s.world.f[0].move?.type ?? 'slash') as Action)} again`
     return keysFor(id)
   }
+  const heavy = (p: { id: PlanId }) => s.choices.find((h) => h.id === `${p.id}:heavy`)
+  if (touch) return `<div class="sheet picks"><h2>${question(s)}</h2><div>${s.choices.filter((p) => !isHeavy(p.id)).map((p) => `<span><button data-plan="${p.id}">${p.label}</button>${heavy(p) ? `<button data-plan="${heavy(p)!.id}" aria-label="${heavy(p)!.label}">Heavy</button>` : ''}</span>`).join('')}</div></div>`
   return `<div class="sheet"><header><h2>${question(s)}</h2></header>
-    <ul class="opts">${s.choices.filter((p) => !isHeavy(p.id)).map((p) => `<li><div>${p.label}${s.choices.some((h) => h.id === `${p.id}:heavy`) ? '<small>hold for heavy</small>' : ''}</div><span>${how(p.id)}</span></li>`).join('')}</ul>
+    <ul class="opts">${s.choices.filter((p) => !isHeavy(p.id)).map((p) => `<li><div>${p.label}${heavy(p) ? '<small>hold for heavy</small>' : ''}</div><span>${how(p.id)}</span></li>`).join('')}</ul>
     <div class="heavybar" hidden><span>Keep holding for a heavy<i></i></span></div></div>`
 }
 const GRADE = { best: ['Best choice', 'good'], fine: ['That works', 'good'], poor: ['Not here', 'bad'] } as const
@@ -790,7 +819,7 @@ function analysis(d: Decision, where: 'side' | 'sheet') {
   if (where === 'side' && touch) return `<b>${title} · ${rows[0]?.plan.label ?? ''}</b>`
   if (where === 'side') return `<header><h2 class="${tone}">${title}</h2>${time}</header><ol class="log">${list}</ol><p class="keysline">${key('analysis')} ${prefs.pauseReview ? 'stop pausing here' : 'pause on this every time'}</p>`
   return `<div class="sheet"><header><h2 class="${tone}">${title}</h2>${time}</header><ol class="log ranked">${list}</ol>
-    <p class="keysline">${d.chosen?.id === 'block' ? `Keep holding ${key('block')} and press ${kbd('Space')} to continue` : `${kbd('Space')} continue`} &nbsp; ${key('analysis')} ${prefs.pauseReview ? 'stop pausing here' : 'pause every time'}</p></div>`
+    <p class="keysline">${d.chosen?.id === 'block' ? `Keep holding ${key('block')} and press ${kbd('Space')} or ${key('slash')} to continue` : `${kbd('Space')} or ${key('slash')} continue`} &nbsp; ${key('analysis')} ${prefs.pauseReview ? 'stop pausing here' : 'pause every time'}</p></div>`
 }
 const w0 = (s: Session) => s.world.f[0].phase === 'down'
 function describe(x: Exchange) {
@@ -846,10 +875,12 @@ function freshDemo() {
 }
 
 let last = performance.now()
+let frameAt = last
 let guestTime = 0
 let demoAcc = 0
 function frame(now: number) {
   requestAnimationFrame(frame)
+  frameAt = now
   const ms = Math.max(0, Math.min(100, now - last))
   last = now
   if (recap) { recap.frame(ms); return }
@@ -904,6 +935,15 @@ function frame(now: number) {
 }
 renderMenu()
 requestAnimationFrame(frame)
+
+/** Keeps an online duel going while this window is hidden or covered and gets no frames. */
+function background() {
+  const now = performance.now()
+  if (!room || !session || (!document.hidden && now - frameAt < 250)) return
+  for (let ms = Math.min(500, now - last); ms > 0; ms -= 50) room?.update(Math.min(50, ms), liveInput())
+  controls.dx = controls.dy = devices.yaw = devices.pitch = 0
+  last = now
+}
 
 // Lets automated checks read the running fight.
 if (import.meta.env.DEV) Object.assign(window, { __cc: { get session() { return session }, get recap() { return recap }, controls, scene, prefs } })

@@ -21,6 +21,8 @@ export class Room {
   private last = 0
   private seen = performance.now()
   private direct?: Direct
+  /** When something last arrived over the direct connection. */
+  private directAt = -Infinity
   private signals = new Set<number>()
   private timer: number
   private closed = false
@@ -53,11 +55,16 @@ export class Room {
 
   private send(message: Message, to = this.peer) {
     const raw = JSON.stringify({ ...message, from: this.id, to, host: this.host, seq: ++this.seq })
-    if (message.kind !== 'signal' && message.kind !== 'bye' && this.direct?.send(raw)) return
+    // Until the direct connection has shown it carries anything, use the relay as well. Copies are ignored.
+    if (message.kind !== 'signal' && message.kind !== 'bye' && to === this.peer && this.direct?.send(raw) && this.fast) return
     void this.seal.seal(raw).then(data => {
       if (!this.closed) this.bus.publish(this.seal.topic, data)
     })
   }
+
+  private get fast() { return !!this.direct?.open && performance.now() - this.directAt < 1500 }
+  /** How long ago the other player was last heard from, in ms. */
+  get silence() { return this.peer ? performance.now() - this.seen : 0 }
 
   private receive(raw: string) {
     if (this.closing || raw.length > 60000) return
@@ -72,7 +79,7 @@ export class Room {
       this.game = this.start(kit)
       if (DIRECT && typeof RTCPeerConnection !== 'undefined') {
         this.direct = new Direct(this.host, ICE_SERVERS, signal => this.send({ kind: 'signal', signal }),
-          data => this.receive(data), () => {})
+          data => { this.directAt = performance.now(); this.receive(data) }, () => {})
       }
     }
     if (!this.game || p.from !== this.peer) {
@@ -134,8 +141,9 @@ export class Room {
   update(ms: number, live: Live) {
     const s = this.game!
     this.elapsed += ms
-    const send = this.elapsed >= (this.direct?.open ? 1000 / 60 : 65)
-    if (send) this.elapsed %= this.direct?.open ? 1000 / 60 : 65
+    const every = this.fast ? 1000 / 60 : 65
+    const send = this.elapsed >= every
+    if (send) this.elapsed %= every
     if (!this.host) {
       if (s.state === 'fighting') this.merge(s.playerInput(live, 1))
       if (send) {
@@ -151,6 +159,8 @@ export class Room {
       this.pending = noInput()
       s.start(false)
     }
+    // Nobody keeps walking or blocking on input that stopped arriving.
+    if (this.silence > 1000) this.pending = noInput()
     s.remote = this.pending
     const events = s.update(ms, live)
     this.events.push(...events)

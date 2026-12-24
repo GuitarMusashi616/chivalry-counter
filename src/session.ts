@@ -136,6 +136,8 @@ export class Session {
   /** A held block may lapse this long after a choice, while you get back on the button. */
   private graceUntil = 0
   private plan: { id: PlanId; st: PlanState } | null = null
+  /** The plan was tapped on a list, so there is no button to keep holding. */
+  private tapped = false
 
   constructor(public o: Options) {
     this.speed = o.speed
@@ -273,12 +275,12 @@ export class Session {
         inp.dyaw = live.input.dyaw / ticks
         inp.dpitch = live.input.dpitch / ticks
       }
-      const footwork = ['stepBack', 'matrix', 'duck', 'dodgeBack', 'dodgeSide'].includes(this.plan?.id ?? '') && isLive(w.f[1])
+      const footwork = ['stepBack', 'matrix', 'duck', 'dodgeBack', 'dodgeLeft', 'dodgeRight'].includes(this.plan?.id ?? '') && isLive(w.f[1])
       if ((live.input.forward || live.input.strafe) && !inp.presses.length && !footwork) {
         inp.forward = live.input.forward
         inp.strafe = live.input.strafe
       }
-      if (this.plan?.id === 'block') inp.block = live.input.block || w.t < this.graceUntil
+      if (this.plan?.id === 'block') inp.block = live.input.block || (this.tapped ? inp.block : w.t < this.graceUntil)
     } else {
       inp = this.playerInput(live, ticks)
     }
@@ -394,13 +396,13 @@ export class Session {
   }
 
   /** Turns the real controls into a plan, so Decide trains the same keys you fight with. */
-  planFor(cmd: Press['cmd'] | 'block' | 'wait' | 'crouch', blocking: boolean, back: boolean, side: boolean, heavy = false): PlanId | null {
+  planFor(cmd: Press['cmd'] | 'block' | 'wait' | 'crouch', blocking: boolean, back: boolean, side: number, heavy = false): PlanId | null {
     const mine = this.world.f[0].move
     if (cmd === 'block') return this.choices.some((c) => c.id === 'wait') ? 'wait' : 'block'
     if (cmd === 'wait') return this.choices.some((c) => c.id === 'wait') ? 'wait' : null
     if (cmd === 'crouch') return this.situation !== 'incoming' ? null : back ? 'matrix' : 'duck'
     if (cmd === 'jump' || (cmd === 'dodge' && !side && !back)) return this.situation === 'incoming' ? 'jump' : null
-    if (cmd === 'dodge') return side && !back ? 'dodgeSide' : 'dodgeBack'
+    if (cmd === 'dodge') return back || !side ? 'dodgeBack' : side < 0 ? 'dodgeLeft' : 'dodgeRight'
     if (cmd === 'special') return this.choices.some((c) => c.id === 'special') ? 'special' : null
     if (cmd === 'feint') return this.situation === 'theyBlock' ? 'cancel' : null
     if (cmd === 'jab' || cmd === 'kick') return cmd
@@ -414,8 +416,9 @@ export class Session {
     return pickOne(this.situation === 'incoming' && (blocking || already) ? 'counter' : 'attack')
   }
 
-  choose(id: PlanId | null) {
+  choose(id: PlanId | null, tapped = false) {
     if (this.state !== 'frozen') return
+    this.tapped = tapped
     // On your own turn, running out of time just means you waited.
     if (!id && this.choices.some((c) => c.id === 'wait')) id = 'wait'
     const ranked = rankWith(this.world, this.brain, id, this.ranked)
@@ -432,6 +435,9 @@ export class Session {
     this.state = this.o.pauseReview ? 'feedback' : 'fighting'
     this.wait = 1e9
   }
+
+  /** On a review screen that waits for you, rather than one that moves on by itself. */
+  get waiting() { return this.state === 'review' && this.wait > 1e6 }
 
   /** Skip feedback, or move on from a review. */
   proceed(same = false) {

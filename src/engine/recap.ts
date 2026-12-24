@@ -174,7 +174,7 @@ function actionIn(log: BoutLog, raw: RawBeat, until: number, resolvedAt: number)
   const input = (t: number) => log.frames[Math.max(0, Math.round(t / DT) - 1)]?.inputs[0]
   const first = (k: SimEvent['k']) => mine.find((e) => e.k === k && e.t <= resolvedAt)
   const dodge = first('dodge')
-  if (dodge) return { id: input(dodge.t)?.strafe ? 'dodgeSide' : 'dodgeBack', at: dodge.t, move: null }
+  if (dodge) return { id: (input(dodge.t)?.strafe ?? 0) < 0 ? 'dodgeLeft' : input(dodge.t)?.strafe ? 'dodgeRight' : 'dodgeBack', at: dodge.t, move: null }
   const jump = first('jump')
   if (jump) return { id: 'jump', at: jump.t, move: null }
   if (raw.situation === 'incoming') {
@@ -281,7 +281,7 @@ export function* buildBeats(log: BoutLog, exchanges: Exchange[]): Generator<{ do
       : grade === 'best' ? (hurt ? 'Right choice, wrong timing.' : own.why)
         : own && top ? `${top.plan.label} was stronger. ${top.why}` : top ? `Best was: ${top.plan.label}. ${top.why}` : ''
     const [verb, kind] = (chosen ?? '').split(':')
-    const evade = ['duck', 'matrix', 'jump', 'dodgeBack', 'dodgeSide', 'stepBack'].includes(verb)
+    const evade = ['duck', 'matrix', 'jump', 'dodgeBack', 'dodgeLeft', 'dodgeRight', 'stepBack'].includes(verb)
     let tag: Tag | null = null
     if (raw.situation === 'incoming') {
       if (hurt) tag = raw.busy ? 'caught' : type === 'tackle' ? 'tackled' : type === 'kick' ? 'kicked' : verb === 'counter' ? (kind === type ? 'mistimed' : from ? 'feinted' : 'wrongType') : !chosen ? 'frozen' : evade ? 'evadeFail' : verb === 'block' ? 'mistimed' : 'gamble'

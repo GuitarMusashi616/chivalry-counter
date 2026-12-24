@@ -7,7 +7,7 @@ import {
 } from './sim'
 import { dist } from './geometry'
 import { rules } from './rules'
-import { rangeOf, isStrike, type MoveType, type Strike } from './weapons'
+import { STRIKES, rangeOf, isStrike, type MoveType, type Strike } from './weapons'
 
 export interface Intent {
   type: MoveType
@@ -25,6 +25,11 @@ export interface Defence {
   block: number
   counter: number
   reaction: number
+  /**
+   * Chance to counter a riposte or counter of yours, if higher than `counter`. Set, it also means the
+   * opponent keeps an exchange going: it rarely leaves one of those undefended, and ripostes what it blocks.
+   */
+  rally?: number
   /** Chance to answer a block you have been sitting behind with a kick. */
   kickHeld?: number
   /** Chance to block the follow-up after you land a hit, if higher than `block`. */
@@ -57,6 +62,9 @@ export interface Brain {
   /** Has it decided what to do with this run-up? */
   rushed: boolean
 }
+
+/** Share of your ripostes and counters that an opponent who keeps exchanges going defends, one way or another. */
+const RALLY = 0.88
 
 export function makeBrain(intents: Intent[], defence: Defence, seed: number, gap: number | null = null): Brain {
   return {
@@ -104,7 +112,9 @@ export function think(w: World, b: Brain, i = 1): Input {
   b.low = them.duck > 0.5 ? b.low + DT : 0
   const down = b.low > 300 ? -Math.atan2(42, Math.max(80, dist(me, them))) : 0
   const pitch = (me.move?.type === 'overhead' ? drag * 0.42 : 0) + down
-  inp.dyaw = faceInput(me, them, yawBias, drag ? 340 : attacking(me) ? 200 : 420)
+  // Mid-swing it cannot follow a sidestep it has only just seen: that is what makes one worth doing.
+  const lost = attacking(me) && them.phase === 'dodge'
+  inp.dyaw = faceInput(me, them, yawBias, lost ? 40 : drag ? 340 : attacking(me) ? 200 : 420)
   inp.dpitch = (pitch - me.pitch) * (drag ? 0.12 : 0.05)
   footwork(w, b, inp, i)
 
@@ -132,7 +142,12 @@ export function think(w: World, b: Brain, i = 1): Input {
       else if (me.blocking && m.feinted) {
         const old = b.plan.type
         b.plan = b.plan.act === 'counter' && old && old !== m.type && roll < (d.fooled ?? 0.5) ? { id: m.id, act: 'counter', type: old } : { id: m.id, act: 'block' }
-      } else b.plan = { id: m.id, type: isStrike(m.type) ? m.type : undefined, act: roll < d.counter && isStrike(m.type) ? 'counter' : roll < d.counter + Math.max(d.block, m.origin === 'combo' ? d.guardFollow ?? 0.8 : 0) ? 'block' : 'none' }
+      } else {
+        const answering = d.rally !== undefined && (m.origin === 'riposte' || m.origin === 'counter')
+        const counter = answering ? Math.max(d.counter, d.rally!) : d.counter
+        const guarded = answering ? RALLY : counter + Math.max(d.block, m.origin === 'combo' ? d.guardFollow ?? 0.8 : 0)
+        b.plan = { id: m.id, type: isStrike(m.type) ? m.type : undefined, act: roll < counter && isStrike(m.type) ? 'counter' : roll < guarded ? 'block' : 'none' }
+      }
     }
     // Letting go of a block takes as long to decide as raising one.
     const seen = w.t - m.startedAt >= b.defence.reaction
@@ -151,7 +166,11 @@ export function think(w: World, b: Brain, i = 1): Input {
   const want = b.intents[b.next]
   // A fresh opponent squares up before swinging.
   if (me.phase === 'down') b.busyAt = w.t + 500
-  if (!want) return inp
+  if (!want) {
+    // The string is over, but a blocked hit still earns its riposte.
+    if (b.defence.rally !== undefined && w.t <= me.riposteUntil && me.phase === 'idle' && weaponOf(me).slash && !me.buffer) press(pick(b, STRIKES))
+    return inp
+  }
   // Nobody answers a kick before they have had time to see it.
   if (isLive(them) && them.move!.type === 'kick' && w.t - them.move!.startedAt < b.defence.reaction) return inp
   const riposte = w.t <= me.riposteUntil
