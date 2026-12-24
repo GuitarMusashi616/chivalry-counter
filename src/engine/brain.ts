@@ -2,7 +2,7 @@
 // allow: chaining combos when unblocked, riposting when it blocks you, and
 // starting fresh otherwise. State is plain data so it can be cloned and replayed.
 import {
-  DT, attacking, canFeint, faceInput, impactEta, isLive, noInput, weaponOf,
+  DT, attacking, canFeint, faceInput, hasInitiative, impactEta, isLive, noInput, weaponOf,
   type Input, type World,
 } from './sim'
 import { dist } from './geometry'
@@ -27,6 +27,8 @@ export interface Defence {
   reaction: number
   /** Chance to answer a block you have been sitting behind with a kick. */
   kickHeld?: number
+  /** Chance to block the follow-up after you land a hit, if higher than `block`. */
+  guardFollow?: number
 }
 export interface Brain {
   rng: number
@@ -43,12 +45,15 @@ export interface Brain {
   plan: { id: number; act: 'block' | 'counter' | 'none' }
   /** Block (by start time) it has already decided whether to kick. */
   judged: number
+  /** What it does when you have the initiative, decided once per hit you land. */
+  yielded: number
+  reply: 'wait' | 'jab' | 'gamble'
 }
 
 export function makeBrain(intents: Intent[], defence: Defence, seed: number, gap: number | null = null): Brain {
   return {
     rng: seed >>> 0, intents, next: 0, current: null, pending: false, lastId: -1, busyAt: 0,
-    defence, gap, strafe: 0, plan: { id: -1, act: 'none' }, judged: -1,
+    defence, gap, strafe: 0, plan: { id: -1, act: 'none' }, judged: -1, yielded: -1, reply: 'wait',
   }
 }
 export const cloneBrain = (b: Brain): Brain => ({
@@ -113,10 +118,16 @@ export function think(w: World, b: Brain, i = 1): Input {
       const d = b.defence
       // Someone already behind a block tends to stay there when the attack changes,
       // and only sometimes recognises a kick in time to let go.
-      if (me.blocking && m.feinted) b.plan = { id: m.id, act: m.type !== 'kick' || roll < 0.75 ? 'block' : 'none' }
-      else b.plan = { id: m.id, act: m.type === 'kick' ? 'none' : roll < d.counter && isStrike(m.type) ? 'counter' : roll < d.counter + d.block ? 'block' : 'none' }
+      if (me.blocking && m.feinted) b.plan = { id: m.id, act: m.type !== 'kick' || roll < 0.85 ? 'block' : 'none' }
+      else b.plan = { id: m.id, act: m.type === 'kick' ? 'none' : roll < d.counter && isStrike(m.type) ? 'counter' : roll < d.counter + Math.max(d.block, m.origin === 'combo' ? d.guardFollow ?? 0.8 : 0) ? 'block' : 'none' }
     }
-    if (b.plan.act !== 'none' && (me.blocking || w.t - m.startedAt >= b.defence.reaction)) {
+    // Letting go of a block takes as long to decide as raising one.
+    const seen = w.t - m.startedAt >= b.defence.reaction
+    if (me.blocking && !seen) {
+      inp.block = true
+      return inp
+    }
+    if (b.plan.act !== 'none' && (me.blocking || seen)) {
       inp.block = true
       if (b.plan.act === 'counter' && me.blocking && impactEta(them, me) <= 260) press(m.type)
       return inp
@@ -124,8 +135,13 @@ export function think(w: World, b: Brain, i = 1): Input {
   }
 
   const want = b.intents[b.next]
+  // A fresh opponent squares up before swinging.
+  if (me.phase === 'down') b.busyAt = w.t + 500
   if (!want) return inp
+  // Nobody answers a kick before they have had time to see it.
+  if (isLive(them) && them.move!.type === 'kick' && w.t - them.move!.startedAt < b.defence.reaction) return inp
   const riposte = w.t <= me.riposteUntil
+  if (!riposte && yields(w, b, inp, i)) return inp
   const free = me.phase === 'idle' || (me.phase === 'recovery' && !!me.move) || (me.phase === 'blocked' && me.blocking)
   const reach = weaponOf(me).slash ? rangeOf(weaponOf(me), want.type, want.alt) : 900
   const close = b.gap !== null || dist(me, them) <= reach + 8
@@ -135,6 +151,24 @@ export function think(w: World, b: Brain, i = 1): Input {
     b.pending = true
   }
   return inp
+}
+
+/** You just hit it, so it is your turn: mostly it waits for your follow-up, sometimes it jabs or swings anyway. */
+function yields(w: World, b: Brain, inp: Input, i: number): boolean {
+  const me = w.f[i], them = w.f[1 - i]
+  const coming = isLive(them) && them.move!.origin === 'combo'
+  if (!hasInitiative(w, 1 - i) && !coming) return false
+  if (!coming && b.yielded !== them.initiativeUntil) {
+    b.yielded = them.initiativeUntil
+    const roll = random(b)
+    b.reply = roll < 0.2 ? 'gamble' : roll < 0.45 ? 'jab' : 'wait'
+  }
+  if (b.reply === 'gamble') return false
+  if (b.reply === 'jab' && me.phase === 'idle' && w.t >= me.jabReady && weaponOf(me).slash && dist(me, them) < rules.jabRange) {
+    inp.presses.push({ cmd: 'jab' })
+    b.reply = 'wait'
+  }
+  return true
 }
 
 /** Nobody respects a block that has been up this long. */
@@ -151,7 +185,9 @@ function footwork(w: World, b: Brain, inp: Input, i: number) {
   const me = w.f[i], them = w.f[1 - i]
   const d = dist(me, them)
   const wpn = weaponOf(me)
-  const want = b.gap ?? (wpn.slash ? rangeOf(wpn, 'slash') - 15 : 450)
+  // Close enough for the attack it means to throw: a stab may reach less far than a slash.
+  const next = b.intents[b.next]
+  const want = b.gap ?? (wpn.slash ? rangeOf(wpn, next?.type ?? 'slash', next?.alt) - 15 : 450)
   if (d > want + 12) inp.forward = 1
   else if (d < want - 35) inp.forward = -1
   if (w.t % 700 < DT) b.strafe = Math.round(random(b) * 2 - 1)

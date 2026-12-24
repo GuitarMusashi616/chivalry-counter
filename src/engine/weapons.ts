@@ -1,5 +1,6 @@
 import data from '../data/weapons.json'
 import { rules } from './rules'
+import type { ClassId } from './classes'
 
 export type Strike = 'slash' | 'overhead' | 'stab'
 export type MoveType = Strike | 'jab' | 'kick' | 'special' | 'throw'
@@ -43,15 +44,19 @@ export const MELEE_IDS = Object.keys(WEAPONS).filter((id) => WEAPONS[id].slash)
 export interface Loadout {
   id: string
   name: string
+  cls: ClassId
   weapons: string[]
+  /** Thrown from the free hand whenever a one-handed weapon is out. */
+  offhand?: { id: string; count: number }
 }
+const knives = (count: number) => ({ id: 'throwing_knife', count })
 export const LOADOUTS: Loadout[] = [
-  { id: 'officer', name: 'Officer: longsword', weapons: ['longsword', 'mace', 'throwing_knife'] },
-  { id: 'officer-hm', name: 'Officer: heavy mace', weapons: ['heavy_mace', 'mace', 'throwing_knife'] },
-  { id: 'ambusher', name: 'Ambusher: short sword', weapons: ['short_sword', 'throwing_knife'] },
-  { id: 'crusader-m', name: 'Crusader: messer', weapons: ['messer'] },
-  { id: 'crusader-x', name: "Crusader: executioner's axe", weapons: ['executioners_axe'] },
-  { id: 'raider', name: 'Raider: two dane axes', weapons: ['dane_axe', 'dane_axe'] },
+  { id: 'officer', name: 'Officer: longsword', cls: 'knight', weapons: ['longsword', 'mace'], offhand: knives(4) },
+  { id: 'officer-hm', name: 'Officer: heavy mace', cls: 'knight', weapons: ['heavy_mace', 'mace'], offhand: knives(4) },
+  { id: 'ambusher', name: 'Ambusher: short sword', cls: 'vanguard', weapons: ['short_sword'], offhand: knives(7) },
+  { id: 'crusader-m', name: 'Crusader: messer', cls: 'knight', weapons: ['messer'] },
+  { id: 'crusader-x', name: "Crusader: executioner's axe", cls: 'knight', weapons: ['executioners_axe'] },
+  { id: 'raider', name: 'Raider: two dane axes', cls: 'vanguard', weapons: ['dane_axe', 'dane_axe'] },
 ]
 
 /** Timings for any move. Jab and kick come from the shared defaults and have no hold phase. */
@@ -71,6 +76,9 @@ export function timingOf(weapon: Weapon, type: MoveType, heavy = false): Timing 
   const s = weapon[type]
   return s ? s[heavy ? 'heavy' : 'light'] : weapon.throw
 }
+
+/** A knife from the free hand: no hold phase, and the main weapon stays out. */
+export const offhandTiming = (id: string): Timing => ({ ...WEAPONS[id].throw, holding: 0, windup: rules.knifeWindup })
 
 export function rangeOf(weapon: Weapon, type: MoveType, alt = false): number {
   if (type === 'jab') return rules.jabRange

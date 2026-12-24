@@ -19,12 +19,16 @@ npm run build
 
 - **Learn**: each mechanic as a short exchange you can scrub through.
 - **Drill**: strings of 1 to 8 attacks in real time. Speeds up, then lengthens, as you pass.
-- **Decide**: the same strings, frozen at every choice, with your answer graded.
+- **Decide**: the same strings, frozen at every choice, with your answer graded. When their attack is over you choose your own, or wait. The analysis stays beside the fight, or pauses it if you turn that on (`T`).
 - **Spar**: full bouts against four kinds of opponent.
+
+In every mode you pick the opponent's weapon and class (Vanguard, Footman or Knight).
 
 ## Where the numbers come from
 
 Attack timings, damage and reach are the game's own, via [Chiv2-Community/chivalry2-weapons](https://github.com/Chiv2-Community/chivalry2-weapons) (GPL-3.0, [license text](src/data/LICENSE)). `scripts/import-weapons.mjs` pins the commit; bump it after a patch and run `npm run import-weapons`.
+
+Class health, stamina, speed and damage bonuses are in `src/engine/classes.ts`, from the same dataset and the [Chivalry II wiki](https://chivalry.wiki.gg/wiki/Combat_(Chivalry_II)).
 
 Everything else is in `src/engine/rules.ts`, where each value is labelled game data, wiki, player, video or estimate. Settings > Calibration shows and edits them.
 

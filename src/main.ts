@@ -5,14 +5,15 @@ import '@fontsource/barlow-condensed/600.css'
 import '@fontsource/cinzel/600.css'
 import './style.css'
 import { Scene } from './view/scene'
-import { ACTION_NAMES, Controls, goFullscreen, keyName, lockPointer, type Action } from './input'
+import { ACTION_NAMES, Controls, toggleFullscreen, keyName, lockPointer, type Action } from './input'
 import { audio, playEvents, unlockAudio } from './audio'
 import { Session, Recorder, pct, type Decision, type Live, type Mode, type Options } from './session'
 import { DRILLS, STYLES } from './engine/drills'
 import { LESSONS, record, type Frame, type Lesson } from './engine/lessons'
 import { LOADOUTS, MELEE_IDS, WEAPONS, DATA_COMMIT, type MoveType } from './engine/weapons'
+import { CLASSES, CLASS_IDS, type ClassId } from './engine/classes'
 import { RULE_DEFS, RULE_KEYS, loadRules, rules, setRule, type RuleKey } from './engine/rules'
-import { DT, MAX_HP, impactEta, isLive, makeWorld, step, type Press, type SimEvent, type World } from './engine/sim'
+import { DT, canThrowKnife, impactEta, isLive, makeWorld, step, type Press, type SimEvent, type World } from './engine/sim'
 import { makeBrain, think } from './engine/brain'
 import type { PlanId } from './engine/coach'
 import type { Exchange } from './engine/tracker'
@@ -28,7 +29,7 @@ const controls = new Controls()
 // ---------- Saved preferences ----------
 
 const prefs = {
-  tab: 'learn' as Tab, lesson: 'phases', drill: 'counter', style: 'aggressive', loadout: 'officer', enemy: 'longsword',
+  tab: 'learn' as Tab, lesson: 'phases', drill: 'counter', style: 'aggressive', loadout: 'officer', enemy: 'longsword', enemyClass: 'knight' as ClassId | 'random', pauseReview: false,
   length: 3, speed: 0.5, sparSpeed: 0.8, adapt: true, hints: 'fade' as Options['hints'], limit: 0, autoFace: false,
   names: 'always' as 'always' | 'decide' | 'off',
   view: 'third' as 'first' | 'third', dpi: 800, cm360: 30, invert: false, fov: 100, volume: 0.5, hitboxes: false,
@@ -55,7 +56,7 @@ let lesson: { l: Lesson; frames: Frame[]; rec: Recorder; at: number; playing: bo
 let demo: { w: World; brains: ReturnType<typeof makeBrain>[] } | null = null
 let toast: { text: string; tone: string; until: number } | null = null
 let readout = new Readout()
-/** Set while the browser is switching to fullscreen, which can briefly drop the mouse. */
+/** Set while the browser is switching to or from fullscreen, which can briefly drop the mouse. */
 let starting = false
 
 const key = (a: Action) => `<kbd>${keyName(controls.binds[a])}</kbd>`
@@ -73,6 +74,8 @@ function keysFor(id: PlanId): string {
     case 'dodgeBack': return `${key('back')} + ${key('dodge')}`
     case 'dodgeSide': return `${key('right')} + ${key('dodge')}`
     case 'block': return `hold ${key('block')}`
+    case 'wait': return key('wait')
+    case 'knife': return key('knife')
     default: return key(verb as Action)
   }
 }
@@ -104,8 +107,17 @@ const SHOW: Partial<Record<keyof typeof prefs, (n: number) => string>> = {
   length: (n) => (n === 1 ? '1 (isolated)' : String(n)), speed: pct, sparSpeed: pct, fov: (n) => `${n}°`, volume: pct,
 }
 const NAMES: [string, string][] = [['always', 'Yes'], ['decide', 'Only in Decide'], ['off', 'No, I will read the swing']]
+const pc = (x: number) => (x === 1 ? 'no extra' : `+${Math.round((x - 1) * 1000) / 10}%`)
+/** What the chosen class means in numbers. */
+function classNote() {
+  if (prefs.enemyClass === 'random') return 'A different class each string.'
+  const c = CLASSES[prefs.enemyClass]
+  return `${c.name}: ${c.hp} health, ${c.stamina} stamina, ${pct(c.speed)} speed. Axes do ${pc(c.chop)} damage to them, maces ${pc(c.blunt)}.`
+}
 const gear = () =>
   select('loadout', 'Your class', LOADOUTS.map((l) => [l.id, l.name])) +
+  select('enemyClass', 'Their class', [['random', 'Random each time'], ...CLASS_IDS.map((id): [string, string] => [id, CLASSES[id].name])]) +
+  `<p class="classnote" id="classnote">${classNote()}</p>` +
   select('enemy', 'Their weapon', [['random', 'Random each time'], ...MELEE_IDS.map((id): [string, string] => [id, WEAPONS[id].name])]) +
   select('names', 'Name their attacks', NAMES)
 
@@ -130,11 +142,11 @@ function page(): string {
           <div class="field" style="justify-content:end;gap:8px">${check('adapt', 'Adjust difficulty for me')}${check('autoFace', 'Turn toward them for me')}</div>
         </div>${drillList()}`
     case 'decide':
-      return `<p class="lead">The fight freezes at every choice, all the way through the string. Press the move you would make; it plays out, then stops at the next one. You still aim with the mouse, even while it is frozen.</p>
+      return `<p class="lead">The fight freezes at every choice, all the way through the string. Press the move you would make; it plays out, then stops at the next one. When their attack is over it is your turn: attack, or wait for the next one. You still aim with the mouse, even while it is frozen.</p>
         <div class="fields">${gear()}
           ${slider('length', 'Attacks in a row', 1, 8, 1, SHOW.length!)}
           ${select('limit', 'Time to decide', [['0', 'No limit'], ['3', '3 seconds'], ['1.5', '1.5 seconds'], ['0.8', '0.8 seconds'], ['0.5', '0.5 seconds']])}
-          <div class="field" style="justify-content:end">${check('autoFace', 'Turn toward them for me')}</div>
+          <div class="field" style="justify-content:end;gap:8px">${check('pauseReview', 'Pause to show the analysis')}${check('autoFace', 'Turn toward them for me')}</div>
         </div>${drillList()}`
     case 'spar':
       return `<p class="lead">A full bout against one kind of opponent.</p>
@@ -166,7 +178,7 @@ function settingsPage() {
     <h2>Controls</h2>
     <div class="binds">${(Object.keys(ACTION_NAMES) as Action[]).map((a) => `<div>${ACTION_NAMES[a]}<button data-bind="${a}">${keyName(controls.binds[a])}</button></div>`).join('')}</div>
     <div class="controls"><button class="quiet" data-act="resetbinds">Reset controls</button></div>
-    <p class="lead">The wheel cannot be held down, so it only throws light attacks. To practise heavy overheads and stabs, bind them to keys or side buttons.</p>
+    <p class="lead">The wheel cannot be held down. For a heavy overhead or stab, scroll and then hold ${key('slash')}. A quick click there feints into a slash instead.</p>
     <h2>Calibration</h2>
     <p class="lead">Attack timings come from the game's own data. The numbers below fill in the rest. Change any that feel wrong against the real game.</p>
     <table><thead><tr><th>Rule</th><th>Value</th><th>Source</th></tr></thead><tbody>
@@ -178,8 +190,7 @@ function settingsPage() {
 
 function foot() {
   if (prefs.tab === 'learn' || prefs.tab === 'settings') return ''
-  const chrome = 'keyboard' in navigator
-  return `<div class="foot"><button class="go" data-act="start">Start</button><p>${chrome ? 'Goes fullscreen so Ctrl+W crouches instead of closing the tab. Esc pauses, and ' + keyName(controls.binds.camera) + ' switches between first and third person.' : 'This browser cannot capture Ctrl+W, which would close the tab. Use Chrome or Edge, or rebind crouch.'}</p></div>`
+  return `<div class="foot"><button class="go" data-act="start">Start</button><button class="quiet" data-act="fullscreen">Fullscreen</button><p>${controls.binds.crouch === 'ControlLeft' ? 'In a window, crouching while walking forward is Ctrl+W, which closes the tab. The browser will ask first. Fullscreen in Chrome or Edge avoids it, or rebind crouch in Settings.' : `Esc pauses, and ${keyName(controls.binds.camera)} switches between first and third person.`}</p></div>`
 }
 
 menu.addEventListener('click', (e) => {
@@ -201,6 +212,7 @@ menu.addEventListener('click', (e) => {
     void controls.rebind(d.bind as Action).then(refreshPage)
   }
   else if (d.act === 'start') void begin()
+  else if (d.act === 'fullscreen') void fullscreen()
   else if (d.act === 'resetbinds') { controls.reset(); refreshPage() }
   else if (d.act === 'resetrules') { RULE_KEYS.forEach((k) => setRule(k, RULE_DEFS[k].value)); refreshPage() }
   else if (d.act === 'play' && lesson) {
@@ -236,6 +248,7 @@ menu.addEventListener('input', (e) => {
   Object.assign(prefs, { [k]: v })
   const out = el.parentElement!.querySelector('output')
   if (out) out.textContent = SHOW[k]!(v as number)
+  if (k === 'enemyClass') $('#classnote').textContent = classNote()
   save()
 })
 
@@ -243,7 +256,7 @@ menu.addEventListener('input', (e) => {
 
 const TRY: Record<string, string> = {
   block: 'pressure', riposte: 'riposte', counter: 'counter', early: 'pressure', heavy: 'pressure', feint: 'feintkick', counterfeint: 'feints',
-  kick: 'feintkick', kickfail: 'feints', jab: 'jab', combo: 'pressure', dodge: 'whiff', throw: 'knives', accel: 'tempo', drag: 'tempo', double: 'feints', phases: 'counter', alt: 'counter',
+  kick: 'feintkick', kickfail: 'feints', jab: 'jab', combo: 'pressure', dodge: 'whiff', throw: 'knives', initiative: 'mix', accel: 'tempo', drag: 'tempo', double: 'feints', phases: 'counter', alt: 'counter',
 }
 
 function openLesson(id: string) {
@@ -282,21 +295,24 @@ async function begin() {
   const mode = prefs.tab as Mode
   session = new Session({
     mode, drill: DRILLS.find((d) => d.id === prefs.drill) ?? DRILLS[0], style: STYLES.find((s) => s.id === prefs.style) ?? STYLES[0],
-    loadout: (LOADOUTS.find((l) => l.id === prefs.loadout) ?? LOADOUTS[0]).weapons, enemyWeapon: prefs.enemy,
+    loadout: LOADOUTS.find((l) => l.id === prefs.loadout) ?? LOADOUTS[0], enemyWeapon: prefs.enemy, enemyClass: prefs.enemyClass,
     length: prefs.length, speed: mode === 'spar' ? prefs.sparSpeed : prefs.speed, adapt: prefs.adapt, hints: prefs.hints, limit: Number(prefs.limit), autoFace: prefs.autoFace,
+    pauseReview: mode === 'decide' && prefs.pauseReview,
   })
   menu.hidden = true
   hud.hidden = false
   sheetKey = ''
   buildHud()
   readout = new Readout()
-  // Capture the mouse first: entering fullscreen uses up the click that allows it.
-  starting = true
   await resume()
-  await goFullscreen()
-  starting = false
-  if (session && !paused && !document.pointerLockElement) await lockPointer(canvas)
 }
+async function fullscreen() {
+  starting = true
+  await toggleFullscreen()
+  starting = false
+}
+/** A held Ctrl plus W closes the tab in a window, so make the browser ask. */
+addEventListener('beforeunload', (e) => { if (session) e.preventDefault() })
 async function resume() {
   paused = false
   $('.paused', hud)?.remove()
@@ -305,15 +321,17 @@ async function resume() {
   canvas.focus()
   await lockPointer(canvas)
 }
+let pausedAt = 0
 function pause() {
   if (!session || paused) return
   paused = true
+  pausedAt = performance.now()
   controls.active = false
   document.exitPointerLock?.()
   const el = document.createElement('div')
   el.className = 'paused'
   el.innerHTML = `<div><h2>Paused</h2><p>${session.o.mode === 'spar' ? session.o.style.name : session.drill.name}. ${session.o.mode === 'drill' ? session.drill.goal + '.' : ''}</p>
-    <div class="controls"><button class="go" data-hud="resume">Resume</button><button class="quiet" data-hud="quit">Back to menu</button></div></div>`
+    <div class="controls"><button class="go" data-hud="resume">Resume</button><button class="quiet" data-hud="fullscreen">Fullscreen</button><button class="quiet" data-hud="quit">Back to menu</button></div></div>`
   hud.append(el)
   $<HTMLElement>('[data-hud="resume"]', el).focus()
 }
@@ -331,6 +349,7 @@ function quit() {
 hud.addEventListener('click', (e) => {
   const act = (e.target as HTMLElement).closest<HTMLElement>('[data-hud]')?.dataset.hud
   if (act === 'quit') quit()
+  else if (act === 'fullscreen') void fullscreen()
   else if (act === 'resume' || (e.target as HTMLElement).classList.contains('paused')) void resume()
 })
 document.addEventListener('pointerlockchange', () => { if (!document.pointerLockElement && session && !paused && !starting) pause() })
@@ -339,11 +358,12 @@ controls.onClick = () => { if (session && !paused && !starting && !document.poin
 
 controls.onKey = (code) => {
   if (!session) return false
-  if (code === 'Escape') { if (paused) void resume(); else pause(); return true }
+  // Esc also releases the mouse, which pauses: do not let the same press resume.
+  if (code === 'Escape') { if (!paused) pause(); else if (performance.now() - pausedAt > 300) void resume(); return true }
   if (paused) return false
   if (session.state === 'feedback' || session.state === 'review') {
-    if (code === 'Space') { session.proceed(session.state === 'review' && !session.passed && session.o.mode !== 'spar'); return true }
-    if (code === 'Enter') { session.proceed(false); return true }
+    if (code === 'Space') { session.proceed(false); return true }
+    if (code === 'Enter') { session.proceed(session.o.mode !== 'spar'); return true }
   }
   return false
 }
@@ -358,19 +378,24 @@ controls.onAction = (a) => {
     prefs.view = prefs.view === 'first' ? 'third' : 'first'
     return save()
   }
+  if (a === 'analysis') {
+    if (!session.auto) return
+    prefs.pauseReview = session.o.pauseReview = !prefs.pauseReview
+    return save()
+  }
   const alt = controls.is('alt')
   let p: Press | null = null
   if (a === 'altSlash') p = { cmd: 'slash', alt: true }
   else if (a === 'altOverhead') p = { cmd: 'overhead', alt: true }
   else if (a.startsWith('slot')) p = { cmd: 'swap', slot: Number(a.slice(4)) - 1 }
-  else if (['slash', 'overhead', 'stab', 'special', 'jab', 'kick', 'throw', 'feint', 'dodge'].includes(a)) p = { cmd: a as MoveType, alt }
+  else if (['slash', 'overhead', 'stab', 'special', 'jab', 'kick', 'throw', 'knife', 'feint', 'dodge'].includes(a)) p = { cmd: a as MoveType | 'knife', alt }
 
   if (session.auto) {
     if (session.state !== 'frozen') return
     if (a === 'block') return void (blockFrom = performance.now())
     if (a === 'back') return void (backTap = true)
-    if (!p) return
-    const id = session.planFor(p.cmd, controls.is('block'), controls.is('back'), controls.is('left') || controls.is('right'))
+    if (a !== 'wait' && !p) return
+    const id = session.planFor(a === 'wait' ? 'wait' : p!.cmd, controls.is('block'), controls.is('back'), controls.is('left') || controls.is('right'))
     blockFrom = 0
     backTap = false
     if (id) session.choose(id)
@@ -384,7 +409,7 @@ function pollHeld(now: number) {
   if (bar) bar.style.transform = `scaleX(${held})`
   if (held >= 1) {
     blockFrom = 0
-    session?.choose('block')
+    if (session) session.choose(session.planFor('block', true, false, false))
   }
   if (backTap && !controls.is('back')) {
     backTap = false
@@ -408,7 +433,7 @@ function liveInput(): Live {
 
 function buildHud() {
   hud.innerHTML = `<div class="topbar"><div class="l"></div><div class="pips"></div><div class="r"></div></div>
-    <div class="foe"></div><div class="center"></div><div class="toast" aria-live="polite"></div><div class="aid"></div>
+    <div class="foe"></div><div class="center"></div><div class="toast" aria-live="polite"></div><div class="aid"></div><div class="analysis"></div>
     <div class="plate"></div><div class="vitals"></div><div class="held"></div><div id="sheet"></div>`
 }
 const set = (el: HTMLElement, html: string) => {
@@ -418,8 +443,8 @@ const set = (el: HTMLElement, html: string) => {
     el.innerHTML = html
   }
 }
-const TONE: Record<string, string> = { countered: 'top', blocked: 'good', guarded: 'good', avoided: 'good', stopped: 'good', hit: 'bad', kicked: 'bad' }
-const WORD: Record<string, string> = { countered: 'countered', blocked: 'blocked', guarded: 'protected', avoided: 'avoided', stopped: 'stopped', hit: 'hit you', kicked: 'kick-stunned you' }
+const TONE: Record<string, string> = { shrugged: 'good', countered: 'top', blocked: 'good', guarded: 'good', avoided: 'good', stopped: 'good', hit: 'bad', kicked: 'bad' }
+const WORD: Record<string, string> = { shrugged: 'did not stun you', countered: 'countered', blocked: 'blocked', guarded: 'protected', avoided: 'avoided', stopped: 'stopped', hit: 'hit you', kicked: 'kick-stunned you' }
 
 /** Bars keep showing what was just lost for a moment, as a darker strip. */
 const trail = { hp: 1, st: 1, foe: 1, last: 0 }
@@ -437,7 +462,7 @@ function updateHud(now: number) {
   const w = s.world
   const spar = s.o.mode === 'spar'
   const xs = s.tracker.s.exchanges
-  set($('.topbar .l', hud), `${spar ? s.o.style.name : s.drill.name}<small>${spar ? `Against ${s.enemyName().toLowerCase()}` : s.auto ? `Against ${s.enemyName().toLowerCase()}` : s.drill.goal}</small>`)
+  set($('.topbar .l', hud), `${spar ? s.o.style.name : s.drill.name}<small>${spar || s.auto ? `Against a ${s.enemyClass().toLowerCase()} with ${/^[AEIOU]/.test(s.enemyName()) ? 'an' : 'a'} ${s.enemyName().toLowerCase()}` : s.drill.goal}</small>`)
   set($('.topbar .r', hud), spar
     ? `${s.score.you} : ${s.score.them}<small>${s.points} points, ${pct(s.speed)} speed</small>`
     : s.auto ? `${s.decisions.filter((d) => d.grade === 'best').length} of ${s.decisions.length} best<small>${s.points} points</small>`
@@ -457,13 +482,14 @@ function updateHud(now: number) {
   const dt = Math.min(0.1, (now - trail.last) / 1000)
   trail.last = now
   const [me, foe] = w.f
-  const hp = Math.max(0, me.hp / MAX_HP), st = me.stamina / 100, fhp = Math.max(0, foe.hp / MAX_HP)
-  set($('.vitals', hud), `<div class="badge">${EMBLEM}</div><div class="meters">${meter('hp', hp, lag('hp', hp, dt))}${meter('st', st, lag('st', st, dt))}</div>`)
+  const hp = Math.max(0, me.hp / me.maxHp), st = me.stamina / me.maxStamina, fhp = Math.max(0, foe.hp / foe.maxHp)
+  const change = readout.staminaChange(now)
+  set($('.vitals', hud), `<div class="badge">${EMBLEM}</div><div class="meters">${meter('hp', hp, lag('hp', hp, dt))}${meter('st', st, lag('st', st, dt))}</div>${change ? `<b class="change ${change > 0 ? 'up' : 'down'}">${change > 0 ? '+' : '&minus;'}${Math.abs(change)}</b>` : ''}`)
   $('.plate', hud).hidden = !quiet
-  set($('.plate', hud), `${meter('foehp', fhp, lag('foe', fhp, dt))}<small>Enemy</small><b>${s.enemyName()}</b>`)
+  set($('.plate', hud), `${meter('foehp', fhp, lag('foe', fhp, dt))}<small>${s.enemyClass()}</small><b>${s.enemyName()}</b>`)
   const wpn = WEAPONS[me.loadout[me.slot]]
   $('.held', hud).hidden = !quiet
-  set($('.held', hud), `${wpn.name}${wpn.slash || !spar ? '' : ` &times; ${me.ammo}`}`)
+  set($('.held', hud), `${wpn.name}${me.offhand ? `<small class="${canThrowKnife(me) ? '' : 'off'}">${WEAPONS[me.offhand].name} &times; ${me.ammo}<span>${me.ammo <= 0 ? 'none left' : canThrowKnife(me) ? keyName(controls.binds.knife) : 'needs a one-handed weapon'}</span></small>` : ''}`)
 
   // Coaching aids
   let aid = ''
@@ -477,6 +503,9 @@ function updateHud(now: number) {
     if (s.hint && foe.phase !== 'down') aid += `<div class="hint"><b>${s.hint.plan.label}</b><span>${keysFor(s.hint.plan.id)}</span></div>`
   }
   set($('.aid', hud), aid)
+  const beside = s.auto && s.lastDecision && s.state !== 'feedback' && s.state !== 'review'
+  $('.analysis', hud).hidden = !beside
+  if (beside) set($('.analysis', hud), analysis(s.lastDecision!, 'side'))
   updateSheet()
 }
 
@@ -492,7 +521,7 @@ function updateFoe(s: Session) {
   const p = scene.labelPoint(w)
   const act = naming(s) ? foeAction(w, feintedFrom(s)) : null
   set(el, `${act ? `<div class="act ${act.tone}">${act.text}${act.sub ? `<small>${act.sub}</small>` : ''}</div>` : ''}
-    ${p.side ? `<div class="turn">${p.side < 0 ? '&larr; Turn left' : 'Turn right &rarr;'}</div>` : shield('foe', w.f[1].stamina / 100)}`)
+    ${p.side ? `<div class="turn">${p.side < 0 ? '&larr; Turn left' : 'Turn right &rarr;'}</div>` : shield('foe', w.f[1].stamina / w.f[1].maxStamina)}`)
   const half = el.offsetWidth / 2 + 14
   el.style.left = `${Math.max(half, Math.min(innerWidth - half, p.x))}px`
   el.style.top = `${Math.max(130 + el.offsetHeight, p.y)}px`
@@ -505,7 +534,7 @@ function updateSheet() {
   if (k === sheetKey) return
   sheetKey = k
   const el = $('#sheet', hud)
-  el.innerHTML = s.state === 'frozen' ? frozenSheet(s) : s.state === 'feedback' ? feedbackSheet(s.decisions.at(-1)!) : s.state === 'review' ? reviewSheet(s) : ''
+  el.innerHTML = s.state === 'frozen' ? frozenSheet(s) : s.state === 'feedback' ? analysis(s.lastDecision!, 'sheet') : s.state === 'review' ? reviewSheet(s) : ''
   const c = el.querySelector('canvas')
   if (c) {
     const lanes = s.rec.lanes
@@ -531,7 +560,8 @@ function question(s: Session): string {
     case 'opening':
       if (e.phase === 'stunned') return 'They are stunned. What do you do?'
       return named && e.move ? `Their ${moveName(e.move)} ${e.phase === 'blocked' ? 'was stopped' : 'is over'}. What do you do?` : 'They are recovering. What do you do?'
-    default: return 'Nobody has the initiative. How do you start?'
+    case 'initiative': return 'You landed it, so you have the initiative. Follow up?'
+    default: return s.decisions.length ? 'Their attack is over. Your turn?' : 'Nobody has the initiative. How do you start?'
   }
 }
 function frozenSheet(s: Session) {
@@ -544,14 +574,17 @@ function frozenSheet(s: Session) {
     <ul class="opts">${s.choices.map((p) => `<li>${p.label}<span>${how(p.id)}</span></li>`).join('')}</ul></div>`
 }
 const GRADE = { best: ['Best choice', 'good'], fine: ['That works', 'good'], poor: ['Not here', 'bad'] } as const
-function feedbackSheet(d: Decision) {
+/** The verdict on a choice: beside the fight, or as a sheet that waits for you. */
+function analysis(d: Decision, where: 'side' | 'sheet') {
   const rows = d.ranked.slice(0, 3)
   const mine = d.ranked.find((r) => r.plan === d.chosen)
   if (mine && !rows.includes(mine)) rows.push(mine)
   const [title, tone] = d.chosen ? GRADE[d.grade] : ['Out of time', 'bad']
-  return `<div class="sheet"><header><h2 class="${tone}">${title}</h2><p>${(d.ms / 1000).toFixed(1)} s to decide</p></header>
-    <ol class="log ranked">${rows.map((r) => `<li class="${r === mine ? 'mine' : ''}"><span class="n">${d.ranked.indexOf(r) + 1}</span><span>${r.plan.label}${r === mine ? ' (you)' : ''}</span><span>${r.why}</span></li>`).join('')}</ol>
-    ${d.grade === 'best' ? '' : `<p class="keysline">${d.chosen?.id === 'block' ? `Keep holding ${key('block')} and press ${kbd('Space')} to play it out` : `${kbd('Space')} play it out`}</p>`}</div>`
+  const list = rows.map((r) => `<li class="${r === mine ? 'mine' : ''}"><span class="n">${d.ranked.indexOf(r) + 1}</span><span>${r.plan.label}${r === mine ? ' (you)' : ''}</span><span>${r.why}</span></li>`).join('')
+  const time = `<p>${(d.ms / 1000).toFixed(1)} s to decide</p>`
+  if (where === 'side') return `<header><h2 class="${tone}">${title}</h2>${time}</header><ol class="log">${list}</ol><p class="keysline">${key('analysis')} ${prefs.pauseReview ? 'stop pausing here' : 'pause on this every time'}</p>`
+  return `<div class="sheet"><header><h2 class="${tone}">${title}</h2>${time}</header><ol class="log ranked">${list}</ol>
+    <p class="keysline">${d.chosen?.id === 'block' ? `Keep holding ${key('block')} and press ${kbd('Space')} to continue` : `${kbd('Space')} continue`} &nbsp; ${key('analysis')} ${prefs.pauseReview ? 'stop pausing here' : 'pause every time'}</p></div>`
 }
 const w0 = (s: Session) => s.world.f[0].phase === 'down'
 function describe(x: Exchange) {
@@ -577,7 +610,7 @@ function reviewSheet(s: Session) {
     : s.tracker.s.exchanges.map((x, i) => `<li><span class="n">${i + 1}</span><span>${describe(x)}: <span class="${TONE[x.result ?? 'avoided']}">${WORD[x.result ?? 'avoided']}</span></span><span>${x.note}</span></li>`).join('')
   return `<div class="sheet">${head}<canvas role="img" aria-label="Timeline of the string"></canvas>${s.passed ? '' : legendHtml()}
     <ol class="log">${rows}</ol>
-    <p class="keysline">${s.passed ? `Next string coming up. ${kbd('Space')} skip` : `${kbd('Space')} same string again &nbsp; ${kbd('Enter')} new string`} &nbsp; ${kbd('Esc')} pause or leave</p></div>`
+    <p class="keysline">${s.passed && !s.o.pauseReview ? 'Next string coming up. ' : ''}${kbd('Space')} new string &nbsp; ${kbd('Enter')} same string again &nbsp; ${kbd('Esc')} pause or leave</p></div>`
 }
 
 function react(events: SimEvent[], now: number) {

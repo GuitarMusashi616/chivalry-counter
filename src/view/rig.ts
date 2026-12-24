@@ -4,7 +4,7 @@
 import * as THREE from 'three'
 import { swingAt, PIVOT_Y, type V3 } from '../engine/geometry'
 import { CONTACT, rangeOf, type MoveType, type Weapon } from '../engine/weapons'
-import { weaponOf, type Fighter } from '../engine/sim'
+import { canThrowKnife, weaponOf, type Fighter } from '../engine/sim'
 
 import { model } from './models'
 const RAD = Math.PI / 180
@@ -42,6 +42,7 @@ export class Rig {
   private torso = new THREE.Group()
   private weapon!: { mesh: THREE.Object3D; length: number }
   private weaponId = ''
+  private knife = model('throwing_knife')
   private arms: THREE.Object3D[][] = []
   private legs: THREE.Object3D[][] = []
   private hands: THREE.Object3D[] = []
@@ -60,6 +61,7 @@ export class Rig {
   constructor(color: number, private firstPerson = false) {
     this.root.add(this.body, this.upper)
     this.upper.position.y = PIVOT_Y
+    this.upper.add(this.knife)
     this.head.add(model('helm'))
     const plate = model('cuirass', color)
     plate.position.y = -100
@@ -178,7 +180,7 @@ export class Rig {
     if (f.blocking) return { grip: v([30, -12, 40]), dir: v([-0.86, 0.48, 0.16]).normalize(), edge: 'fwd' }
     if (f.phase === 'stunned' || f.phase === 'down') return { grip: v([30, -48, 22]), dir: v([0.5, -0.25, 0.8]).normalize(), edge: 'fwd' }
     const m = f.move
-    if (!m || m.type === 'jab' || m.type === 'kick') return idle
+    if (!m || m.type === 'jab' || m.type === 'kick' || m.offhand) return idle
     const type: MoveType = m.type === 'throw' || m.type === 'special' ? 'overhead' : m.type
     const side = m.alt ? -1 : 1
     const cocked: Pose = type === 'slash'
@@ -207,7 +209,7 @@ export class Rig {
     x.addScaledVector(p.dir, -x.dot(p.dir)).normalize()
     if (p.edge === 'fwd') x.negate()
     mesh.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(x, p.dir, new THREE.Vector3().crossVectors(x, p.dir)))
-    const thrown = f.move?.type === 'throw' && (f.phase === 'release' || f.phase === 'recovery')
+    const thrown = f.move?.type === 'throw' && !f.move.offhand && (f.phase === 'release' || f.phase === 'recovery')
     mesh.visible = !thrown
 
     const right = p.grip.clone()
@@ -220,6 +222,15 @@ export class Rig {
         left = v([-8 * (1 - k), 0, Math.min(s.outer, 74)])
       }
     }
+    const loosed = !!f.move?.offhand && f.phase !== 'windup'
+    if (f.move?.offhand) {
+      const k = smooth(Math.min(1, f.t / f.dur))
+      const back = v([-26, 26, -8]), out = v([-6, 4, 58])
+      left = f.phase === 'windup' ? left.lerp(back, k) : f.phase === 'release' ? back.lerp(out, Math.min(1, k * 2.5)) : out.lerp(left, k)
+    }
+    this.knife.visible = canThrowKnife(f) && !loosed && f.phase !== 'down'
+    this.knife.position.copy(left)
+    this.knife.quaternion.setFromUnitVectors(Y, v([-0.1, 0.8, 0.6]).normalize())
     const poles = [new THREE.Vector3(0.7, -1, 0.25), new THREE.Vector3(-0.7, -1, 0.25)]
     ;[right, left].forEach((hand, i) => {
       const shoulder = new THREE.Vector3(i ? -22 : 22, 0, 0)

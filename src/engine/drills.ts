@@ -97,9 +97,9 @@ export const DRILLS: Drill[] = [
   },
   {
     id: 'jab', name: 'Jab the combo',
-    blurb: 'They chain attacks nonstop. Once you have avoided one, a jab beats the next windup.',
+    blurb: 'They chain attacks nonstop. Once you have avoided one, a jab beats the next windup. A swing that has become a heavy shrugs it off.',
     goal: 'Stop at least one swing with a jab',
-    build: (r, n) => times(n, (i) => strike(r, i === 0 ? 700 : 0, { heavy: chance(r, 0.5) })),
+    build: (r, n) => times(n, (i) => strike(r, i === 0 ? 700 : 0, { heavy: chance(r, 0.2) })),
     defence: passive,
     passed: (s) => s.jabStops >= 1,
   },
@@ -139,7 +139,7 @@ export interface Style {
   next: (r: Rng) => Intent
 }
 export const STYLES: Style[] = [
-  { id: 'aggressive', name: 'Aggressor', blurb: 'Rarely defends, never stops swinging.', defence: { block: 0.2, counter: 0.05, reaction: 260, kickHeld: 0.5 }, next: (r) => mixed(r, pick(r, [0, 0, 100]), 0.15, 0.35, 0.05) },
+  { id: 'aggressive', name: 'Aggressor', blurb: 'Rarely defends, never stops swinging.', defence: { block: 0.2, counter: 0.05, reaction: 260, kickHeld: 0.5, guardFollow: 0.4 }, next: (r) => mixed(r, pick(r, [0, 0, 100]), 0.15, 0.35, 0.05) },
   { id: 'feinter', name: 'Trickster', blurb: 'Most attacks are not what they look like.', defence: { block: 0.5, counter: 0.1, reaction: 230, kickHeld: 0.7 }, next: (r) => mixed(r, pick(r, [0, 200, 500]), 0.65, 0.1, 0.1) },
   { id: 'turtle', name: 'Turtle', blurb: 'Blocks nearly everything and ripostes. Bring kicks.', defence: { block: 0.9, counter: 0, reaction: 180, kickHeld: 0.5 }, next: (r) => mixed(r, pick(r, [900, 1500]), 0.1, 0.2, 0.1) },
   { id: 'counter', name: 'Duellist', blurb: 'Counters your attack type. Feint to beat it.', defence: { block: 0.3, counter: 0.55, reaction: 210, kickHeld: 0.7 }, next: (r) => mixed(r, pick(r, [200, 500, 900]), 0.35, 0.2, 0.1) },
