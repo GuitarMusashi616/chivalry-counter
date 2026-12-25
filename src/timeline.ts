@@ -101,5 +101,64 @@ export function drawTimeline(canvas: HTMLCanvasElement, d: TimelineData, from: n
   }
 }
 
+const BLOCK = '#3f78c9', STUN = '#8a4fa8'
+/** For the replay: one labelled bar per attack, block or stun, and nothing else. An attack turns red while it can hit. */
+export function drawMoment(canvas: HTMLCanvasElement, lanes: [Seg[], Seg[]], from: number, to: number, cursor: number) {
+  const dpr = Math.min(devicePixelRatio, 2)
+  const W = canvas.clientWidth, H = canvas.clientHeight
+  if (!W || !H) return
+  if (canvas.width !== W * dpr || canvas.height !== H * dpr) {
+    canvas.width = W * dpr
+    canvas.height = H * dpr
+  }
+  const g = canvas.getContext('2d')!
+  g.setTransform(dpr, 0, 0, dpr, 0, 0)
+  g.clearRect(0, 0, W, H)
+  g.font = '600 15px "Barlow Condensed", sans-serif'
+  g.textBaseline = 'middle'
+  const x = (t: number) => TIME_LEFT + ((Math.max(from, Math.min(to, t)) - from) / (to - from)) * (W - TIME_LEFT - TIME_RIGHT)
+  const laneH = (H - 6) / 2
+  for (const who of [1, 0]) {
+    const y = who === 1 ? 0 : laneH + 6
+    g.fillStyle = 'rgba(241,237,226,.75)'
+    g.fillText(who === 1 ? 'Them' : 'You', 0, y + laneH / 2)
+    g.fillStyle = 'rgba(255,255,255,.05)'
+    g.fillRect(TIME_LEFT, y, W - TIME_LEFT - TIME_RIGHT, laneH)
+    const bars: { name: string; from: number; to: number; hot: number; fill: string }[] = []
+    for (const s of lanes[who]) {
+      if (s.to <= from || s.from >= to) continue
+      const swing = s.phase === 'holding' || s.phase === 'windup' || s.phase === 'release'
+      if (!swing && s.phase !== 'blocking' && s.phase !== 'stunned' && s.phase !== 'dodge') continue
+      const name = swing ? s.label : s.phase === 'blocking' ? 'block' : s.phase
+      const last = bars.at(-1)
+      // A light that becomes a heavy partway through is still one attack.
+      const same = last && last.to === s.from && last.name.replace('heavy ', '') === name.replace('heavy ', '') && (s.phase === 'release' || last.hot === Infinity)
+      const bar = same ? last : { name, from: s.from, to: s.to, hot: Infinity, fill: swing ? PHASE_STYLE.windup.fill : s.phase === 'blocking' ? BLOCK : s.phase === 'stunned' ? STUN : PHASE_STYLE.dodge.fill }
+      if (!same) bars.push(bar)
+      bar.name = name
+      bar.to = s.to
+      if (s.phase === 'release') bar.hot = Math.min(bar.hot, s.from)
+    }
+    for (const b of bars) {
+      const a = x(b.from), w = Math.max(2, x(b.to) - a - 1)
+      g.fillStyle = b.fill
+      g.fillRect(a, y, w, laneH)
+      if (b.hot < b.to) {
+        g.fillStyle = PHASE_STYLE.release.fill
+        g.fillRect(x(b.hot), y, Math.max(2, x(b.to) - x(b.hot) - 1), laneH)
+      }
+      const text = [b.name, b.name.replace('heavy ', '')].find((n) => g.measureText(n).width < w - 10)
+      if (!text) continue
+      g.fillStyle = b.fill === PHASE_STYLE.windup.fill ? '#17130a' : '#fff'
+      g.fillText(text, a + 6, y + laneH / 2 + 0.5)
+    }
+  }
+  g.fillStyle = '#f1ede2'
+  g.fillRect(x(cursor) - 1, 0, 2, H)
+}
+/** Where the time axis starts and how much is left after it, for scrubbing. */
+export const TIME_LEFT = 44
+export const TIME_RIGHT = 4
+
 export const legendHtml = (keys = ['holding', 'windup', 'release', 'recovery', 'blocking', 'stunned']) =>
   `<ul class="legend">${keys.map((k) => `<li><i style="background:${PHASE_STYLE[k].fill}"></i>${PHASE_STYLE[k].name}</li>`).join('')}<li><i class="thin" style="background:${GUARD}"></i>Riposte or counter protection</li></ul>`

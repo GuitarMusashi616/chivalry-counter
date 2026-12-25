@@ -1,5 +1,5 @@
 import { pick, random, type Defence, type Intent } from './brain'
-import { STRIKES, type Strike } from './weapons'
+import { STRIKES, isStrike, type Strike } from './weapons'
 import type { Summary } from './tracker'
 
 type Rng = { rng: number }
@@ -97,7 +97,7 @@ export const DRILLS: Drill[] = [
   },
   {
     id: 'jab', name: 'Jab the combo',
-    blurb: 'They chain attacks nonstop. Once you have avoided one, a jab beats the next windup. A swing that has become a heavy shrugs it off.',
+    blurb: 'They chain attacks nonstop. Once you have avoided one, a jab beats the next windup. Heavies wind up for longer, but jab before they release.',
     goal: 'Stop at least one swing with a jab',
     build: (r, n) => times(n, (i) => strike(r, i === 0 ? 700 : 0, { heavy: chance(r, 0.2) })),
     defence: passive,
@@ -129,6 +129,48 @@ function mixed(r: Rng, delay: number, feint = 0.3, heavy = 0.25, kick = 0.1): In
     a.feintTo = chance(r, 0.25) ? 'kick' : other(r, a.type as Strike)
   }
   return a
+}
+
+export const LEVELS = ['easy', 'normal', 'hard', 'brutal'] as const
+export type Level = (typeof LEVELS)[number]
+interface Tuning {
+  /** Share of what an opponent leaves undefended that it now defends. Below 0 it leaves more. */
+  tighter: number
+  /** Share of its blocks that become counters. */
+  bolder: number
+  reaction: number
+  /** Multiplies the pauses between its attacks. */
+  pause: number
+  /** Chance to turn a plain light into a feint. */
+  feint: number
+  /** Multiplies the chance that a kick or a feint catches it. */
+  gullible: number
+}
+const TUNING: Record<Level, Tuning> = {
+  easy: { tighter: -0.5, bolder: 0, reaction: 1.35, pause: 1.5, feint: 0, gullible: 1.2 },
+  normal: { tighter: 0, bolder: 0, reaction: 1, pause: 1, feint: 0, gullible: 1 },
+  hard: { tighter: 0.45, bolder: 0.2, reaction: 0.8, pause: 0.6, feint: 0.15, gullible: 0.65 },
+  brutal: { tighter: 0.8, bolder: 0.4, reaction: 0.65, pause: 0.3, feint: 0.3, gullible: 0.35 },
+}
+/** The same habits, played better or worse. */
+export function defenceAt(d: Defence, level: Level): Defence {
+  if (level === 'normal') return d
+  const k = TUNING[level]
+  const tighten = (p: number) => (k.tighter < 0 ? p * (1 + k.tighter) : p + (1 - p) * k.tighter)
+  const guarded = tighten(d.block + d.counter)
+  const counter = d.counter * (guarded / (d.block + d.counter || 1)) + d.block * k.bolder
+  return {
+    ...d, counter, block: guarded - counter, reaction: Math.round(d.reaction * k.reaction),
+    rally: tighten(d.rally ?? d.counter), guardFollow: tighten(d.guardFollow ?? 0.8), kickHeld: tighten(d.kickHeld ?? 0),
+    holdKick: Math.min(1, (d.holdKick ?? 0.6) * k.gullible), fooled: Math.min(1, (d.fooled ?? 0.5) * k.gullible),
+  }
+}
+export function attackAt(r: Rng, a: Intent, level: Level): Intent {
+  if (level === 'normal') return a
+  const k = TUNING[level]
+  const out = { ...a, delay: Math.round(a.delay * k.pause) }
+  if (!a.heavy && !a.feintTo && isStrike(a.type) && chance(r, k.feint)) out.feintTo = other(r, a.type)
+  return out
 }
 
 export interface Style {

@@ -10,7 +10,7 @@ import { ACTION_NAMES, BIND_GROUPS, Controls, toggleFullscreen, keyName, mainKey
 import { RecapView } from './view/recap'
 import { audio, playEvents, unlockAudio } from './audio'
 import { Session, Recorder, pct, type Decision, type Live, type Mode, type Options } from './session'
-import { DRILLS, STYLES } from './engine/drills'
+import { DRILLS, LEVELS, STYLES, type Level } from './engine/drills'
 import { LESSONS, record, type Frame, type Lesson } from './engine/lessons'
 import { LOADOUTS, MELEE_IDS, SHIELD_IDS, WEAPONS, DATA_COMMIT, isStrike, shieldStats, type MoveType, type ShieldId, type Strike } from './engine/weapons'
 import { CLASSES, CLASS_IDS, SUBCLASSES, SUBCLASS_IDS, resolveClass, type Subclass } from './engine/classes'
@@ -74,16 +74,20 @@ async function connect(host: boolean) {
 // ---------- Saved preferences ----------
 
 const prefs = {
-  tab: 'learn' as Tab, lesson: 'phases', drill: 'counter', style: 'aggressive', loadout: 'officer', enemy: 'longsword', enemyClass: 'Officer' as Subclass | 'random', enemyShield: 'none' as ShieldId | 'none', myShield: 'kit' as ShieldId | 'none' | 'kit', pauseReview: touch,
+  tab: 'spar' as Tab, lesson: 'phases', drill: 'counter', style: 'turtle', level: 'normal' as Level, loadout: 'officer', enemy: 'longsword', enemyClass: 'Officer' as Subclass | 'random', enemyShield: 'none' as ShieldId | 'none', myShield: 'kit' as ShieldId | 'none' | 'kit', pauseReview: touch,
   decideVs: 'style' as 'style' | 'drill', until: 'death' as 'death' | 'string', start: 'close' as 'close' | 'far', armory: 'weapons' as 'weapons' | 'classes' | 'shields',
-  length: 3, speed: 0.5, sparSpeed: 0.8, adapt: true, hints: 'fade' as Options['hints'], limit: 0, autoFace: false,
+  length: 3, speed: 0.5, sparSpeed: 1, adapt: true, hints: 'fade' as Options['hints'], limit: 0, autoFace: false,
   names: 'always' as 'always' | 'decide' | 'off',
   view: 'third' as 'first' | 'third', dpi: 800, cm360: 30, invert: false, fov: 100, volume: 0.5, hitboxes: false,
   mastered: [] as string[], best: {} as Record<string, number>,
 }
 type Tab = 'learn' | 'drill' | 'decide' | 'spar' | 'online' | 'armory' | 'settings'
 try {
-  Object.assign(prefs, JSON.parse(localStorage.getItem('cc.prefs') ?? '{}'))
+  const saved = JSON.parse(localStorage.getItem('cc.prefs') ?? '{}')
+  // Preferences from before the turtle became the starting opponent would hide it.
+  if (!saved.level) for (const k of ['style', 'enemyClass', 'sparSpeed']) delete saved[k]
+  // Every visit opens on Spar, wherever you left off.
+  Object.assign(prefs, saved, { tab: 'spar' })
 } catch { /* storage unavailable */ }
 // The class picker used to list only the three classes.
 prefs.enemyClass = ({ knight: 'Officer', footman: 'Man-at-Arms', vanguard: 'Devastator' } as Record<string, Subclass>)[prefs.enemyClass] ?? prefs.enemyClass
@@ -206,7 +210,9 @@ const gear = () => myGear() +
   `<p class="classnote" id="classnote">${classNote()}</p>` +
   select('names', 'Name their attacks', NAMES)
 
+const levelPicker = () => select('level', 'Difficulty', LEVELS.map((l): [string, string] => [l, cap(l)]))
 const startPicker = () => select('start', 'Starting distance', [['close', 'Within reach'], ['far', 'Far enough to run']])
+const styleNote = () => STYLES.find((s) => s.id === prefs.style)?.blurb ?? ''
 const styleList = (pressed: boolean) => `<ul class="rows">${STYLES.map((s) => choice('style', s.id, pressed && prefs.style === s.id, s.name, s.blurb)).join('')}</ul>`
 function drillList(pressed = true) {
   return `<ul class="rows">${DRILLS.map((d) => {
@@ -243,16 +249,16 @@ function page(): string {
           ${select('limit', 'Time to decide', [['0', 'No limit'], ['3', '3 seconds'], ['1.5', '1.5 seconds'], ['0.8', '0.8 seconds'], ['0.5', '0.5 seconds']])}
           <div class="field" style="justify-content:end;gap:8px">${check('pauseReview', 'Pause to show the analysis')}${check('autoFace', 'Turn toward them for me')}</div>
         </div>
-        <h2>Fight an opponent</h2>${styleList(prefs.decideVs === 'style')}
+        <h2>Fight an opponent</h2>${levelPicker()}${styleList(prefs.decideVs === 'style')}
         <h2>Or practise one pattern</h2>${drillList(prefs.decideVs === 'drill')}`
     case 'spar':
-      return `<p class="lead">A full bout against one kind of opponent. Afterwards, a recap takes you through it swing by swing.</p>
-        <div class="fields">${gear()}
+      return `<p class="lead">A full bout against one kind of opponent. Afterwards you can replay it swing by swing.</p>
+        <div class="fields">${select('style', 'Opponent', STYLES.map((s): [string, string] => [s.id, s.name]))}${levelPicker()}<p class="classnote" id="stylenote">${styleNote()}</p>${gear()}
           ${slider('sparSpeed', 'Speed', 0.3, 1.2, 0.05, pct)}
           ${select('hints', 'Hints and timing bar', [['fade', 'Below 80% speed'], ['always', 'Always'], ['off', 'Never']])}
           ${startPicker()}
           <div class="field" style="justify-content:end">${check('autoFace', 'Turn toward them for me')}</div>
-        </div>${styleList(true)}`
+        </div>`
     case 'settings':
       return settingsPage()
   }
@@ -365,6 +371,7 @@ menu.addEventListener('input', (e) => {
   const out = el.parentElement!.querySelector('output')
   if (out) out.textContent = SHOW[k]!(v as number)
   if (['enemyClass', 'enemy', 'enemyShield'].includes(k)) $('#classnote').textContent = classNote()
+  if (k === 'style') $('#stylenote').textContent = styleNote()
   if (prefs.tab !== 'online' && (k === 'loadout' || k === 'myShield')) $('#shieldnote').textContent = shieldNote()
   save()
   if (k === 'until') { refreshPage(); $('[data-pref="until"]').focus() }
@@ -418,6 +425,7 @@ function begin(opponent?: Loadout) {
   session = new Session({
     mode, opponent, drill: DRILLS.find((d) => d.id === prefs.drill) ?? DRILLS[0], style: STYLES.find((s) => s.id === prefs.style) ?? STYLES[0],
     loadout: kit, enemyWeapon: prefs.enemy, enemyClass: prefs.enemyClass, enemyShield: prefs.enemyShield === 'none' ? null : prefs.enemyShield,
+    level: opponent ? undefined : prefs.level,
     useStyle: mode === 'decide' && prefs.decideVs === 'style', untilDeath, farStart: prefs.start === 'far' && (mode === 'spar' || untilDeath),
     length: prefs.length, speed: opponent ? 1 : mode === 'spar' ? prefs.sparSpeed : prefs.speed, adapt: prefs.adapt, hints: opponent ? 'off' : prefs.hints, limit: Number(prefs.limit), autoFace: !opponent && prefs.autoFace,
     pauseReview: mode === 'decide' && prefs.pauseReview,
@@ -459,17 +467,19 @@ function pause() {
   document.exitPointerLock?.()
   const el = document.createElement('div')
   el.className = 'paused'
-  el.innerHTML = `<div><h2>${room ? 'Duel still running' : 'Paused'}</h2><p>${room ? 'Online duel' : session.styled ? session.o.style.name : session.drill.name}. ${session.o.mode === 'drill' ? session.drill.goal + '.' : ''}</p>
-    <div class="controls"><button class="go" data-hud="resume">Resume</button>${!room && session.state === 'review' ? '<button class="quiet" data-hud="recap">Recap</button>' : ''}<button class="quiet" data-hud="fullscreen">Fullscreen</button><button class="quiet" data-hud="quit">Back to menu</button></div></div>`
+  el.innerHTML = `<div><h2>${room ? 'Duel still running' : 'Paused'}</h2><p>${title(session)}. ${session.o.mode === 'drill' ? session.drill.goal + '.' : ''}</p>
+    <div class="controls"><button class="go" data-hud="resume">Resume</button>${!room && session.state === 'review' ? '<button class="quiet" data-hud="recap">Replay</button>' : ''}<button class="quiet" data-hud="fullscreen">Fullscreen</button><button class="quiet" data-hud="quit">Back to menu</button></div></div>`
   hud.append(el)
   $<HTMLElement>('[data-hud="resume"]', el).focus()
 }
 /** The fight you just had, beat by beat. The mouse is yours again while it is open. */
 function openRecap() {
   if (!session || room || session.state !== 'review' || recap) return
+  session.hold()
   recap = new RecapView(session, scene, {
     again: () => { closeRecap(); released = false; session!.start(false); sheetKey = 'recap'; readout = new Readout(); toast = null; void resume() },
-    leave: () => { closeRecap(); quit() },
+    // Back to the result, with the mouse free for its buttons.
+    exit: () => { closeRecap(); released = true; sheetKey = ''; void resume() },
     drill: (id) => { closeRecap(); prefs.tab = 'drill'; prefs.drill = id; save(); quit(); $(`[data-drill="${id}"]`).scrollIntoView({ block: 'center' }) },
   })
   paused = false
@@ -660,13 +670,15 @@ const meter = (cls: string, value: number, ghost: number) =>
 const BLADE = 'M31 4 L36 2 L35 7 L15 29 L11 25 Z M8 23 L17 32 L15 34 L12 32 L6 38 L2 34 L8 28 L6 25 Z'
 const EMBLEM = `<svg viewBox="0 0 40 40" aria-hidden="true"><path d="${BLADE}"/><path d="${BLADE}" transform="matrix(-1 0 0 1 40 0)"/></svg>`
 
+/** Who or what you are up against. */
+const title = (s: Session) => room ? 'Online duel' : !s.styled ? s.drill.name : s.o.style.name + (s.o.level && s.o.level !== 'normal' ? ` (${s.o.level})` : '')
 const an = (name: string) => `${/^[AEIOU]/.test(name) ? 'an' : 'a'} ${name.toLowerCase()}`
 function updateHud(now: number) {
   const s = session!
   const w = s.world
   const spar = s.o.mode === 'spar'
   const xs = s.tracker.s.exchanges
-  set($('.topbar .l', hud), `${room ? 'Online duel' : s.styled ? s.o.style.name : s.drill.name}<small>${spar || s.auto ? `Against ${an(s.enemyClass())} with ${an(s.enemyName())}` : s.drill.goal}</small>`)
+  set($('.topbar .l', hud), `${title(s)}<small>${spar || s.auto ? `Against ${an(s.enemyClass())} with ${an(s.enemyName())}` : s.drill.goal}</small>`)
   set($('.topbar .r', hud), spar
     ? `${s.score.you} : ${s.score.them}<small>${s.points} points, ${pct(s.speed)} speed</small>`
     : s.auto ? `${s.decisions.filter((d) => d.grade === 'best').length} of ${s.decisions.length} best<small>${s.bout ? `${s.score.you} : ${s.score.them} in bouts` : `${s.points} points`}</small>`
@@ -762,7 +774,7 @@ function updateSheet() {
   if (waiting || (touch && (s.state === 'review' || s.state === 'feedback'))) {
     el.querySelector('.sheet')?.insertAdjacentHTML('beforeend', `<div class="controls">
       <button class="go" data-hud="next">${room?.ready ? 'Waiting for opponent…' : room ? 'Rematch' : 'Continue'}</button>
-      ${s.state === 'review' && !room ? '<button class="quiet" data-hud="recap">Recap</button>' : ''}
+      ${s.state === 'review' && !room ? '<button class="quiet" data-hud="recap">Replay</button>' : ''}
       ${s.state === 'review' && s.o.mode !== 'spar' ? '<button class="quiet" data-hud="retry">Retry</button>' : ''}
       <button class="quiet" data-hud="quit">Leave</button></div>`)
   }
@@ -837,7 +849,7 @@ function reviewSheet(s: Session) {
       <p>You dealt with ${xs.filter((x) => TONE[x.result!] !== 'bad').length} of ${xs.length} attacks, ${xs.filter((x) => x.result === 'countered').length} by counter.</p>
       ${worst.length ? `<p>What got through: ${worst.map((x) => `${x.t} (${x.n} of ${x.of})`).join(', ')}.${fooled ? ` ${fooled} of those followed a feint.` : ''}</p>` : ''}
       ${s.auto ? `<p>${s.decisions.filter((d) => d.grade === 'best').length} of your ${s.decisions.length} choices were the best available.</p>` : ''}
-      ${room || touch ? '' : `<p class="recapline">${kbd('R')} <b>Swing by swing recap</b> What they did, what you did, and what would have been better.</p>`}
+      ${room || touch ? '' : `<p class="recapline">${kbd('R')} <b>Watch the replay</b></p>`}
       <p class="keysline">${kbd('Space')} fight again &nbsp; ${kbd('Esc')} pause or leave</p></div>`
   }
   const head = `<header><h2 class="${s.passed ? 'good' : 'bad'}">${s.passed ? (s.mastered ? 'Passed. Drill mastered' : 'Passed') : w0(s) ? 'You were taken down' : 'Not yet'}</h2><p>${s.progress || (s.passed ? '' : s.auto ? s.decisions.some((d) => d.grade === 'poor') ? 'At least one choice cost you' : w0(s) ? 'You ran out of health' : 'Right choices, but something got through' : s.drill.goal)}</p></header>`
@@ -847,7 +859,7 @@ function reviewSheet(s: Session) {
     : s.tracker.s.exchanges.map((x, i) => `<li><span class="n">${i + 1}</span><span>${describe(x)}: <span class="${TONE[x.result ?? 'avoided']}">${WORD[x.result ?? 'avoided']}</span></span><span>${x.note}</span></li>`).join('')
   return `<div class="sheet">${head}<canvas role="img" aria-label="Timeline of the string"></canvas>${s.passed ? '' : legendHtml()}
     <ol class="log">${rows}</ol>
-    <p class="keysline">${s.passed && !s.o.pauseReview ? 'Next string coming up. ' : ''}${kbd('Space')} new string &nbsp; ${kbd('Enter')} same string again &nbsp; ${kbd('R')} recap &nbsp; ${kbd('Esc')} pause or leave</p></div>`
+    <p class="keysline">${s.passed && !s.o.pauseReview ? 'Next string coming up. ' : ''}${kbd('Space')} new string &nbsp; ${kbd('Enter')} same string again &nbsp; ${kbd('R')} replay &nbsp; ${kbd('Esc')} pause or leave</p></div>`
 }
 
 function react(events: SimEvent[], now: number) {

@@ -169,7 +169,7 @@ export const LESSONS: Lesson[] = [
   {
     id: 'jab', title: 'Jab', keys: 'R',
     body: [
-      'A jab has no hold phase: 300 ms and it is out. If it lands before their swing does, it stops the attack. The exception is a swing that has already become a heavy.',
+      'A jab has no hold phase: 300 ms and it is out. If it lands before their swing does, it stops the attack. That goes for heavies too, but once a heavy has released, a jab no longer stops it.',
       'It is short-ranged and does 10 damage. Use it after a miss, or right after you are hit, when they are about to chain another swing.',
       'A blocked jab hands them the turn, so do not make it a habit after every hit.',
     ],

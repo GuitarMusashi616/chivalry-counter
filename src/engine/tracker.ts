@@ -141,7 +141,7 @@ export class Tracker {
         if (m.type !== enemy.type) return `Wrong type: you countered with ${m.type}, they threw ${enemy.type}.`
         return `Right type, ${ago - rules.guardMs} ms too early. Wait until the swing is on its way.`
       }
-      if (m.type === 'jab' && enemy.heavy && !rules.jabStopsHeavy) return 'A jab cannot stop a heavy. Block or counter it.'
+      if (m.type === 'jab' && enemy.heavy) return rules.jabStopsHeavy ? 'Your jab came too late. It only stops a heavy that has not released yet.' : 'A jab cannot stop a heavy. Block or counter it.'
       if (m.type === 'kick') return 'A kick never stops a swing. Only a held block feels it.'
       if (m.type === 'jab') return `Your ${m.type} did not stop it: it was already on its way.`
       if (m.origin === 'opener') return `You swung without blocking first, so your ${m.type} did not count as a counter.`

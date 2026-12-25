@@ -43,7 +43,7 @@ export const RULE_DEFS = {
   kickCost: r('Kick stamina', 10, '', 'game'),
   kickRange: r('Kick reach', 185, 'cm', 'estimate'),
   kickStun: r('Stun when a kick hits a held block', 1300, 'ms', 'estimate', 'That it stuns only a held block, never a riposte or counter, is confirmed from play. The length is not.'),
-  jabStopsHeavy: r('Jab stops a heavy (1 yes, 0 no)', 0, '', 'player', 'You say a heavy cannot be interrupted by a jab. The wiki does not list that exception, and says a normal attack can interrupt a heavy, so check it in game.'),
+  jabStopsHeavy: r('Jab stops a heavy before its release (1 yes, 0 no)', 1, '', 'wiki', 'The wiki says a jab interrupts an attack that is still in its windup, and lists no exception for heavies. Once the heavy has released, the jab hurts but does not stop it.'),
   heavyHoldMs: r('Hold the button this long for a heavy', 200, 'ms', 'estimate', 'A shorter left click during an overhead or stab feints into a slash instead.'),
   knifeWindup: r('Off-hand knife windup', 300, 'ms', 'game', 'The table has a "QuickThrow" row with this windup and no hold. That it is the off-hand throw is my reading.'),
   initiativeMs: r('Follow-up window after landing a hit', 1100, 'ms', 'estimate', 'Counted from the hit. A follow-up skips the 350 ms hold and only waits for the combo time in the game data.'),

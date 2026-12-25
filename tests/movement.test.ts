@@ -1,11 +1,12 @@
 import { describe, expect, it } from 'vitest'
 import { DT, faceInput, makeWorld, noInput, step, type Input, type Kit, type SimEvent, type World } from '../src/engine/sim'
-import { DRILLS, STYLES } from '../src/engine/drills'
+import { DRILLS, LEVELS, STYLES, attackAt, defenceAt } from '../src/engine/drills'
 import { LOADOUTS, isStrike, shieldStats, type Strike } from '../src/engine/weapons'
 import { SUBCLASS_IDS, resolveClass, type Subclass } from '../src/engine/classes'
 import { buildBeats, summarise, type Beat } from '../src/engine/recap'
 import { rules } from '../src/engine/rules'
 import { Session, type Live, type Options } from '../src/session'
+import { makeBrain, think } from '../src/engine/brain'
 import { ACTIONS, DEFAULT_BINDS, mergeBinds, migrateBinds } from '../src/input'
 import type { PlanId } from '../src/engine/coach'
 
@@ -234,9 +235,40 @@ describe('bouts and their recap', () => {
       expect(beats.reduce((x, b) => x + b.taken, 0)).toBe(s.tracker.s.taken)
       expect(beats.reduce((x, b) => x + b.dealt, 0)).toBe(s.tracker.s.dealt)
       expect(beats.map((b) => b.n)).toEqual(beats.map((_, i) => i + 1))
-      const sum = summarise(beats, s.passed)
-      for (const n of [...sum.fixes, ...sum.strengths].flatMap((p) => p.beats).concat(sum.moments.map((m) => m.beat))) expect(beats[n - 1]).toBeDefined()
+      const sum = summarise(beats)
+      for (const n of sum.fixes.flatMap((p) => p.beats)) expect(beats[n - 1]).toBeDefined()
     }
+  }, 30000)
+})
+
+describe('difficulty', () => {
+  it.each(STYLES.map((s) => [s.id, s] as const))('%s: every chance stays a chance, and each level defends more', (_, style) => {
+    const ds = LEVELS.map((l) => defenceAt(style.defence, l))
+    for (const d of ds) {
+      for (const p of [d.block, d.counter, d.rally!, d.kickHeld!, d.holdKick ?? 0, d.fooled ?? 0, d.block + d.counter]) {
+        expect(p).toBeGreaterThanOrEqual(0)
+        expect(p).toBeLessThanOrEqual(1)
+      }
+    }
+    for (let i = 1; i < ds.length; i++) {
+      expect(ds[i].block + ds[i].counter).toBeGreaterThan(ds[i - 1].block + ds[i - 1].counter)
+      expect(ds[i].reaction).toBeLessThan(ds[i - 1].reaction)
+    }
+  })
+  it('a higher level does better against the same fighter', () => {
+    const margin = LEVELS.map((level) => {
+      let sum = 0
+      for (const [k, style] of STYLES.entries()) for (let seed = 1; seed <= 40; seed++) {
+        const r = { rng: seed * 77 + k }
+        const line = (l: typeof level) => Array.from({ length: 60 }, () => attackAt(r, style.next(r), l))
+        const w = makeWorld(['longsword'], ['longsword'], 260)
+        const mine = makeBrain(line('normal'), STYLES[3].defence, seed + 900), theirs = makeBrain(line(level), defenceAt(style.defence, level), seed)
+        while (w.t < 60000 && w.f.every((f) => f.phase !== 'down')) step(w, [think(w, mine, 0), think(w, theirs, 1)])
+        sum += w.f[1].hp - w.f[0].hp
+      }
+      return Math.round(sum / 160)
+    })
+    for (let i = 1; i < margin.length; i++) expect(margin[i]).toBeGreaterThan(margin[i - 1])
   }, 30000)
 })
 

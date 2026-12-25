@@ -205,8 +205,10 @@ export class Scene {
       // Menus cover the left of the screen: shift the action right.
       cam.fov = 48
     }
-    const off = mode === 'first' || mode === 'third' || innerWidth <= 900 || innerHeight <= 520 ? 0 : mode === 'recap' ? -Math.min(innerWidth * 0.21, 290) : -Math.min(innerWidth * 0.17, 250)
-    if (off || mode === 'recap') cam.setViewOffset(innerWidth, innerHeight, off, mode === 'recap' ? innerHeight * (innerWidth < 900 ? 0.31 : 0.13) : mode === 'side' ? 60 : 0, innerWidth, innerHeight)
+    // The replay stacks its panels only on an upright phone.
+    const stacked = innerWidth < 900 && innerHeight >= innerWidth
+    const off = mode === 'recap' ? (stacked ? 0 : -Math.min(innerWidth * 0.16, 180)) : mode === 'first' || mode === 'third' || innerWidth <= 900 || innerHeight <= 520 ? 0 : -Math.min(innerWidth * 0.17, 250)
+    if (off || mode === 'recap') cam.setViewOffset(innerWidth, innerHeight, off, mode === 'recap' ? innerHeight * (stacked ? 0.27 : 0.04) : mode === 'side' ? 60 : 0, innerWidth, innerHeight)
     else cam.clearViewOffset()
     cam.updateProjectionMatrix()
     this.renderer.render(this.scene, cam)
