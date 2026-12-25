@@ -3,7 +3,7 @@ import { DT, canFeint, cloneWorld, faceInput, isLive, makeWorld, noInput, step, 
 import { finished, makeBrain, random, think, type Brain, type Intent } from './engine/brain'
 import { decisionKey, gradeOf, optionsFor, rank, rankWith, runPlan, situationOf, type Grade, type Plan, type PlanId, type PlanState, type Ranked, type Situation } from './engine/coach'
 import { Tracker, type Exchange } from './engine/tracker'
-import type { Drill, Style } from './engine/drills'
+import { attackAt, defenceAt, type Drill, type Level, type Style } from './engine/drills'
 import { isStrike, MELEE_IDS, WEAPONS, type Loadout, type ShieldId } from './engine/weapons'
 import { rules } from './engine/rules'
 import { CLASSES, SUBCLASS_IDS, resolveClass, type ClassId, type Subclass } from './engine/classes'
@@ -51,6 +51,8 @@ export interface Options {
   enemyShield?: ShieldId | null
   /** Fight a style of opponent rather than a drill's attack pattern. Always so in Spar. */
   useStyle?: boolean
+  /** How well a style of opponent fights. Drills set their own difficulty. */
+  level?: Level
   /** Decide: keep going until someone goes down, instead of for one string. */
   untilDeath?: boolean
   /** Start far enough apart to reach a full run. */
@@ -151,6 +153,8 @@ export class Session {
   /** Goes on until someone is down. */
   get bout() { return this.o.mode === 'spar' || !!this.o.untilDeath }
 
+  private nextOf(r: { rng: number }) { return attackAt(r, this.o.style.next(r), this.o.level ?? 'normal') }
+
   start(same: boolean) {
     const { o } = this
     if (!same && !o.opponent) {
@@ -159,7 +163,7 @@ export class Session {
       for (let n = 0; n < 12 && (!n || shape() === lastShape); n++) {
         this.seed = (random(this.rng) * 2 ** 31) | 0
         const r = { rng: this.seed }
-        this.intents = this.styled ? Array.from({ length: 6 }, (_, i) => ({ ...o.style.next(r), ...(i === 0 && { delay: 900 }) })) : o.drill.build(r, this.bout ? 6 : this.length)
+        this.intents = this.styled ? Array.from({ length: 6 }, (_, i) => ({ ...this.nextOf(r), ...(i === 0 && { delay: 900 }) })) : o.drill.build(r, this.bout ? 6 : this.length)
       }
       lastShape = shape()
     }
@@ -178,7 +182,7 @@ export class Session {
     }
     // A knife duel starts with the weapon that leaves a hand free, if you carry one.
     if (knives && o.loadout.offhand) this.world.f[0].slot = Math.max(0, o.loadout.weapons.findIndex((x) => !WEAPONS[x].twoHanded))
-    this.brain = makeBrain([...this.intents], this.styled ? o.style.defence : o.drill.defence, this.seed, gap)
+    this.brain = makeBrain([...this.intents], this.styled ? defenceAt(o.style.defence, o.level ?? 'normal') : o.drill.defence, this.seed, gap)
     this.tracker = new Tracker()
     this.rec = new Recorder()
     this.log = new BoutLog(this.world, this.brain)
@@ -333,7 +337,7 @@ export class Session {
 
   private boutUpkeep() {
     const { world: w, brain: b } = this
-    if (!this.o.opponent && b.next > b.intents.length - 4) b.intents.push(...(this.styled ? [this.o.style.next(b)] : this.o.drill.build(b, 3)))
+    if (!this.o.opponent && b.next > b.intents.length - 4) b.intents.push(...(this.styled ? [this.nextOf(b)] : this.o.drill.build(b, 3)))
     // Let the fall play before calling it.
     const fallen = w.f.findIndex((f) => f.phase === 'down' && f.t >= 1100)
     if (fallen < 0) return
@@ -438,6 +442,9 @@ export class Session {
 
   /** On a review screen that waits for you, rather than one that moves on by itself. */
   get waiting() { return this.state === 'review' && this.wait > 1e6 }
+
+  /** Opening the replay stops a review from moving on by itself. */
+  hold() { if (this.state === 'review') this.wait = 1e9 }
 
   /** Skip feedback, or move on from a review. */
   proceed(same = false) {

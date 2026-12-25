@@ -378,14 +378,27 @@ describe('jabs and kicks against a swing', () => {
     expect(has(log, 'interrupted', 1)).toBe(true)
     expect(has(log, 'hit', 1)).toBe(false)
   })
-  it('a jab does not stop a heavy, unless calibrated to', () => {
+  it('a jab stops a heavy right up to its release, and not after', () => {
+    let before = 0, after = 0
+    for (let when = 0; when < 1000; when += DT * 2) {
+      const log = versus('jab', when, true)
+      const jab = log.find((e) => e.k === 'hit' && e.who === 0)
+      if (!jab || jab.k !== 'hit' || jab.move.type !== 'jab') continue
+      if (has(log, 'interrupted', 1)) before = Math.max(before, jab.t)
+      else if (jab.shrugged) {
+        after ||= jab.t
+        expect(has(log, 'hit', 1)).toBe(true)
+      }
+    }
+    expect(before).toBeGreaterThan(0)
+    expect(after).toBeGreaterThan(before)
+  })
+  it('a heavy can be calibrated to shrug off every jab', () => {
+    rules.jabStopsHeavy = 0
     const log = versus('jab', 200, true)
-    expect(has(log, 'hit', 0)).toBe(true)
+    rules.jabStopsHeavy = 1
     expect(has(log, 'interrupted', 1)).toBe(false)
     expect(has(log, 'hit', 1)).toBe(true)
-    rules.jabStopsHeavy = 1
-    expect(has(versus('jab', 200, true), 'interrupted', 1)).toBe(true)
-    rules.jabStopsHeavy = 0
   })
   it.each([false, true])('a kick never stops a swing (heavy: %s)', (hold) => {
     const log = versus('kick', 0, hold)

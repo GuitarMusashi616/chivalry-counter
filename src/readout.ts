@@ -72,7 +72,7 @@ export class Readout {
           case 'countered': this.say(now, 'Countered', name); this.stoppedUntil = now + 1100; break
           case 'hit':
             this.mark = { damage: e.damage, kill: false, until: now + 900 }
-            if (e.shrugged) this.say(now, 'Shrugged off', 'a jab cannot stop a heavy', 'bad', 1500)
+            if (e.shrugged) this.say(now, 'Shrugged off', rules.jabStopsHeavy ? 'the heavy had already released' : 'a jab cannot stop a heavy', 'bad', 1500)
             break
           case 'kill':
             this.mark = { ...this.mark, kill: true, until: now + 1400 }

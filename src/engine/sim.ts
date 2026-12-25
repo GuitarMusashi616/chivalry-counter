@@ -614,8 +614,8 @@ function resolveContact(w: World, i: number, trade: boolean, ev: SimEvent[]) {
       return
     }
   }
-  // A jab bounces off a swing that has already become a heavy: it hurts, but does not stop it.
-  const shrugged = m.type === 'jab' && isLive(def) && def.move!.heavy && !rules.jabStopsHeavy
+  // A heavy can be jabbed until it releases. After that the jab hurts, but does not stop it.
+  const shrugged = m.type === 'jab' && isLive(def) && def.move!.heavy && (def.phase === 'release' || !rules.jabStopsHeavy)
   if (shrugged) at.shrugged = true
   const traits = traitsOf(att.sub)
   const behind = Math.abs(wrap(yawTo(def, att) - def.yaw)) > 120 * RAD

@@ -20,9 +20,9 @@ npm run build
 - **Learn**: each mechanic as a short exchange you can scrub through.
 - **Drill**: strings of 1 to 8 attacks in real time. Speeds up, then lengthens, as you pass.
 - **Decide**: the fight freezes at every choice and your answer is graded. Goes on until one of you is down, or for one string. Tap an attack for a light, hold it for a heavy. The analysis stays beside the fight, or pauses it if you turn that on (`T`).
-- **Spar**: full bouts against four kinds of opponent. Start far apart to use running attacks.
+- **Spar**: full bouts against four kinds of opponent, at four difficulties. The trainer opens here, against a turtle knight at full speed. Start far apart to use running attacks.
 - **1v1** lets two players choose their own kits and duel online. Choose Host room and share the six-character code. The other player enters it and selects Join room. Both players can request a rematch.
-- **Recap** (`R` after a round): every moment of the fight, with a replay, your timing, how your choice ranked, and a summary that links back to the moments behind it.
+- **Replay** (`R` after a round): every moment of the fight played back, with how it ended and what would have been better. `Esc` or Exit replay returns to the result.
 - **Armory** lets you inspect every trainer weapon, class and shield. Damage is the base value before class modifiers. Reach uses the community measurements for the standard swing, rounded to centimeters. Speed measures time to release (hold plus windup). Throws have no fixed melee reach.
 
 In Drill, Decide and Spar you pick the opponent's weapon, subclass and shield, and your own shield. Every control can be changed in Settings, with two keys each.
@@ -50,6 +50,10 @@ Leaping strike, sprint charge and tackle damage and stamina are game data. The t
 Crouching under slashes and the backwards "matrix" lean are described by the [developers](https://chivalry2.com/2022/03/24/advanced-combat-twitch-stream-recap/). The [wiki](https://chivalry.wiki.gg/wiki/Combat_(Chivalry_II)) says ripostes and counters can still be blocked, and does not say whether a counter can be countered. A [2026 combat guide](https://www.youtube.com/watch?v=3WyuBlugHpg&t=138s) shows it: a stab is countered with a stab, and that counter is countered with another. The opponents here do the same. How often they do it is an estimate.
 
 Whether a swing already charging as a heavy can be feinted is disputed; the trainer says no, and Calibration changes it.
+
+The [wiki](https://chivalry.wiki.gg/wiki/Combat_(Chivalry_II)) says a jab interrupts an attack that is still in its windup, with no exception for heavies. The trainer does the same: a heavy can be jabbed until it releases.
+
+Difficulty changes how often a style defends, how fast it reacts, how long it pauses and how easily feints and kicks catch it. Those amounts are estimates, in `src/engine/drills.ts`.
 
 Everything else is in `src/engine/rules.ts`, where each value is labelled game data, wiki, player, video or estimate. Settings > Calibration shows and edits them.
 
