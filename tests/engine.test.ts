@@ -96,6 +96,22 @@ describe('matches the reference footage', () => {
     }
     expect(released('riposte')).toBeLessThan(released('counter'))
   })
+  it('counters when block and attack are pressed together', () => {
+    const log = play(duel(), (t) => ({ block: t >= 600 && t < 700, presses: t === 600 ? [{ cmd: 'slash' }] : [] }), at(0, 'slash'), 1500)
+    expect(has(log, 'countered', 1)).toBe(true)
+    expect(has(log, 'cancel', 0)).toBe(false)
+  })
+  it('counters when block lands just after the attack and the attack is pressed again with it', () => {
+    const log = play(duel(), (t) => ({ block: t >= 600 && t < 700, presses: t === 540 || t === 600 ? [{ cmd: 'slash' }] : [] }), at(0, 'slash'), 1500)
+    expect(has(log, 'countered', 1)).toBe(true)
+  })
+  it('counters with an attack buffered while block is held through a stun', () => {
+    const w = duel()
+    w.f[0].phase = 'stunned'
+    w.f[0].dur = 650
+    const log = play(w, (t) => ({ block: t < 700, presses: t === 500 ? [{ cmd: 'slash' }] : [] }), at(0, 'slash'), 1500)
+    expect(has(log, 'countered', 1)).toBe(true)
+  })
   it('V cancels an opener but not a counter', () => {
     const cancel = (enemy: Script) => play(duel(), (t) => ({ block: t >= 200 && t < 610, presses: t === 600 ? [{ cmd: 'slash' }] : t === 700 ? [{ cmd: 'feint' }] : [] }), enemy, 1500)
     expect(has(cancel(idle), 'cancel', 0)).toBe(true)

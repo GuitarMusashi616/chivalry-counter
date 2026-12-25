@@ -29,7 +29,7 @@ In Drill, Decide and Spar you pick the opponent's weapon, subclass and shield, a
 
 ## Playing on a phone or controller
 
-Drag the left stick to move and swipe open space to aim. Slide your thumb on Slash, Over or Stab to aim during a swing. Hold an attack for a heavy, or hold Block while tapping an attack to counter. In Decide, tap your answer from the list. Landscape gives you more room.
+Drag the left stick to move and swipe open space to aim. Slide your thumb on Slash, Over or Stab to aim during a swing. Hold an attack for a heavy, or hold Block and tap Slash, Over or Stab to counter: the buttons change to show it. After a block they turn gold, and any of them ripostes. In Decide, tap your answer from the list. Landscape gives you more room.
 
 Press a button on a connected standard gamepad to activate it. Settings lists the [Chivalry 2 console bindings](https://outsidergaming.com/chivalry-2-complete-controls-guide-for-ps4-ps5-xbox-one-and-xbox-series-xs/) for supported actions. D-pad down throws a knife and D-pad up waits in Decide.
 

@@ -15,7 +15,7 @@ import { LESSONS, record, type Frame, type Lesson } from './engine/lessons'
 import { LOADOUTS, MELEE_IDS, SHIELD_IDS, WEAPONS, DATA_COMMIT, isStrike, shieldStats, type MoveType, type ShieldId, type Strike } from './engine/weapons'
 import { CLASSES, CLASS_IDS, SUBCLASSES, SUBCLASS_IDS, resolveClass, type Subclass } from './engine/classes'
 import { RULE_DEFS, RULE_KEYS, loadRules, rules, setRule, type RuleKey } from './engine/rules'
-import { DT, canThrowKnife, shieldInHand, impactEta, isLive, makeWorld, step, type Press, type SimEvent, type World } from './engine/sim'
+import { answerNow, DT, canThrowKnife, shieldInHand, impactEta, isLive, makeWorld, step, type Press, type SimEvent, type World } from './engine/sim'
 import { makeBrain, think } from './engine/brain'
 import { isHeavy, type PlanId } from './engine/coach'
 import type { Exchange } from './engine/tracker'
@@ -273,7 +273,7 @@ function settingsPage() {
     <p>Left stick moves, right stick looks. Hold L3 for alternate attacks. Tap R3 to jab or hold to crouch.</p>
     <p>RT/R2 slashes, LT/L2 blocks. LB/L1 swings overhead, RB/R1 stabs. Press both bumpers to throw. Hold an attack for a heavy.</p>
     <p>A/× jumps, dodges while moving, or continues, B/○ kicks, X/□ cancels, Y/△ attacks with special. D-pad left/right cycles weapons, down throws a knife, up waits in Decide. View or touchpad changes camera. Menu pauses.</p>
-    <h2>Touch</h2><p>Move with the left stick. Drag open space or slide on an attack to aim. Hold Block and tap a matching attack to counter. Hold an attack for a heavy. In Decide, tap your answer from the list. Rotate to landscape for more space.</p>
+    <h2>Touch</h2><p>Move with the left stick. Drag open space or slide on an attack to aim. Hold Block and tap the matching attack to counter. When the attacks turn gold, any of them ripostes. Hold an attack for a heavy. In Decide, tap your answer from the list. Rotate to landscape for more space.</p>
     <h2>Controls</h2>
     <p class="lead">Click a key, then press the new key, mouse button or wheel direction. Backspace clears it and Esc leaves it. Each control can have two.</p>
     <p class="bindnote" id="bindnote" aria-live="polite">${bindNote}</p>
@@ -688,6 +688,7 @@ function updateHud(now: number) {
     : Array.from({ length: Math.max(s.length, xs.length) }, (_, i) => `<i class="${xs[i] ? (xs[i].result ? TONE[xs[i].result!] : 'now') : ''}"></i>`).join('')
   set($('.pips', hud), pips)
   set($('.center', hud), readout.html(w, now, { special: keyOf('special'), kick: keyOf('kick') }))
+  if (touch) hud.dataset.answer = (s.state === 'fighting' && answerNow(w, 0, controls.is('block'))) || ''
   updateFoe(s)
   const t = $('.toast', hud)
   if (room && room.silence > 1500 && s.state === 'fighting') toast = { text: 'Waiting for your opponent’s connection', tone: 'bad', until: now + 300 }

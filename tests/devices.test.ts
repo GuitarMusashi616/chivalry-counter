@@ -56,3 +56,51 @@ it('supports simultaneous movement, aiming, blocking and alternate strikes', asy
   expect(controls.external('alt')).toBe(true)
   expect(actions).toEqual(['block', 'alt', 'slash'])
 })
+
+/** A phone's fighting buttons, without a page. */
+async function phone() {
+  vi.resetModules()
+  let now = 0
+  const layer = { innerHTML: '', className: '' } as unknown as HTMLElement
+  vi.stubGlobal('navigator', { getGamepads: () => [], maxTouchPoints: 5 })
+  vi.stubGlobal('matchMedia', () => ({ matches: true }))
+  vi.stubGlobal('document', { createElement: () => layer })
+  const { Devices } = await import('../src/devices')
+  const actions: Action[] = []
+  const controls = { active: true, onAction: (a: Action) => actions.push(a), onKey: () => false, external: (_a: Action) => false }
+  const devices = new Devices(controls, () => {})
+  devices.mount({ append() {} } as unknown as HTMLElement, false)
+  const ids: Partial<Record<Action, number>> = {}
+  let next = 1
+  const event = (a: Action) => {
+    const el = { dataset: { action: a }, classList: { add() {}, remove() {}, contains: () => false }, setPointerCapture() {}, closest: () => el }
+    return { timeStamp: now, pointerId: ids[a] ??= next++, clientX: 0, clientY: 0, target: el, preventDefault() {} } as unknown as PointerEvent
+  }
+  const at = (time: number) => { now = time; devices.poll(time, 16) }
+  return { actions, at, down: (a: Action) => layer.onpointerdown!(event(a)) }
+}
+
+it('presses the attack once when Block is already held', async () => {
+  const { actions, at, down } = await phone()
+  down('block')
+  at(300)
+  down('overhead')
+  at(400)
+  expect(actions).toEqual(['block', 'overhead'])
+})
+
+it('presses the attack again when Block lands just after it', async () => {
+  const { actions, at, down } = await phone()
+  down('stab')
+  at(60)
+  down('block')
+  expect(actions).toEqual(['stab', 'block', 'stab'])
+})
+
+it('leaves a later block as a cancel', async () => {
+  const { actions, at, down } = await phone()
+  down('slash')
+  at(300)
+  down('block')
+  expect(actions).toEqual(['slash', 'block'])
+})

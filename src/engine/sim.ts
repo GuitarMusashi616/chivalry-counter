@@ -228,6 +228,16 @@ export function impactEta(f: Fighter, target?: Fighter): number {
   return f.dur - f.t + windupMs(t, m.origin) + contact
 }
 
+/** What a strike pressed now would be, if it answers one of theirs. */
+export function answerNow(w: World, i: number, block: boolean): 'riposte' | 'counter' | null {
+  const f = w.f[i]
+  if (f.phase !== 'idle' && !(f.phase === 'blocked' && canGuard(f))) return null
+  const guarding = f.blocking || (block && canGuard(f) && f.stamina > 0)
+  if (f.phase === 'blocked' && !guarding) return null
+  if (w.t <= f.riposteUntil) return 'riposte'
+  return guarding && (isLive(w.f[1 - i]) || w.projectiles.some((q) => q.owner !== i)) ? 'counter' : null
+}
+
 export function step(w: World, inputs: [Input, Input]): SimEvent[] {
   const ev: SimEvent[] = []
   w.t += DT
@@ -273,6 +283,12 @@ function advance(w: World, i: number, inp: Input, ev: SimEvent[]) {
   f.t += DT
   if (f.t >= f.dur && f.phase !== 'idle') endPhase(w, i, inp, ev)
 
+  // Raising block cancels an attack that has not been released yet.
+  // Only a fresh press counts, so attacking with block still held is safe.
+  // It comes before the presses, so an attack pressed along with block is a counter, not a cancel.
+  if (inp.block && !f.blockHeld && canCancel(f)) cancelMove(w, i, ev)
+  f.blockHeld = inp.block
+
   // Presses, newest wins, with a short buffer so slightly early inputs still register.
   for (const p of inp.presses) f.buffer = { press: p, at: w.t }
   if (f.buffer) {
@@ -289,10 +305,6 @@ function advance(w: World, i: number, inp: Input, ev: SimEvent[]) {
     ev.push({ k: 'windup', who: i, t: w.t, move: { ...f.move } })
   }
 
-  // Raising block cancels an attack that has not been released yet.
-  // Only a fresh press counts, so attacking with block still held is safe.
-  if (inp.block && !f.blockHeld && canCancel(f)) cancelMove(w, i, ev)
-  f.blockHeld = inp.block
   const was = f.blocking
   f.blocking = inp.block && canGuard(f) && f.stamina > 0
   if (f.blocking && !was) {
@@ -436,7 +448,6 @@ function endPhase(w: World, i: number, inp: Input, ev: SimEvent[]) {
 /** Returns true when the press was used (or can never be used). */
 function tryPress(w: World, i: number, p: Press, inp: Input, ev: SimEvent[]): boolean {
   const f = w.f[i]
-  const enemy = w.f[1 - i]
   if (p.cmd === 'swap') {
     if (f.phase !== 'idle') return false
     if (p.slot !== undefined && p.slot < f.loadout.length && p.slot !== f.slot) {
@@ -494,12 +505,11 @@ function tryPress(w: World, i: number, p: Press, inp: Input, ev: SimEvent[]): bo
   // Having just landed a hit, you skip the hold phase and wait only for the combo time.
   const followUp = isStrike(type) && hasInitiative(w, i)
 
-  if (f.phase === 'idle' || (f.phase === 'blocked' && f.blocking)) {
+  // The block goes up with the press, so block and attack together, or an attack buffered with block held, still counter.
+  const guarding = f.blocking || (inp.block && canGuard(f) && f.stamina > 0)
+  if (f.phase === 'idle' || (f.phase === 'blocked' && guarding)) {
     let origin: Origin = 'opener'
-    if (isStrike(type)) {
-      if (w.t <= f.riposteUntil) origin = 'riposte'
-      else if (f.blocking && (isLive(enemy) || w.projectiles.some((q) => q.owner !== i))) origin = 'counter'
-    }
+    if (isStrike(type)) origin = answerNow(w, i, inp.block) ?? 'opener'
     const quick = followUp && origin === 'opener'
     if (quick) spend(w, f, rules.comboCost)
     begin(w, i, type, alt, quick ? 'combo' : origin, false, quick ? timing.combo : timing.holding, ev, offhand)
