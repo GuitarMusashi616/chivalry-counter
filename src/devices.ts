@@ -5,6 +5,9 @@ const buttons: Record<number, Action> = {
   0: 'dodge', 1: 'kick', 2: 'feint', 3: 'special', 6: 'block', 7: 'slash',
   8: 'camera', 10: 'alt', 12: 'wait', 13: 'knife', 17: 'camera',
 }
+const STRIKES: Action[] = ['slash', 'stab', 'overhead']
+/** Thumbs landing this close together, in ms, mean one move: a counter or riposte. */
+const TOGETHER = 100
 const axis = (v = 0) => Math.sign(v) * Math.max(0, Math.abs(v) - .16) / .84
 
 export class Devices {
@@ -18,6 +21,8 @@ export class Devices {
   private stickAt = 0
   private bumper?: { action: Action; at: number }
   private chord = false
+  /** The last attack tapped without block. */
+  private strike?: { action: Action; at: number }
   private fingers = new Map<number, { action?: Action; x: number; y: number; el: HTMLElement }>()
   constructor(private controls: Pick<Controls, 'active' | 'onKey' | 'onAction' | 'external'>, private cycle: (delta: number) => void) {
     controls.external = a => this.pad.has(a) || [...this.fingers.values()].some(f => f.action === a)
@@ -25,6 +30,7 @@ export class Devices {
 
   reset() {
     this.fingers.clear()
+    this.strike = undefined
     this.pad.clear()
     this.bumper = undefined
     this.chord = false
@@ -32,6 +38,14 @@ export class Devices {
     this.x = this.y = this.yaw = this.pitch = 0
     document.querySelectorAll('.pressed').forEach(el => el.classList.remove('pressed'))
     document.querySelector<HTMLElement>('.stick i')?.removeAttribute('style')
+  }
+
+  /** A finger landed on a button. Block just after an attack would only cancel it, so the attack is pressed again behind the block. */
+  private tap(action: Action, now: number) {
+    const last = this.strike
+    this.strike = STRIKES.includes(action) && !this.controls.external('block') ? { action, at: now } : undefined
+    this.controls.onAction(action)
+    if (action === 'block' && last && now - last.at <= TOGETHER) this.controls.onAction(last.action)
   }
 
   poll(now: number, ms: number) {
@@ -109,7 +123,7 @@ export class Devices {
         this.x = Math.hypot(x, y) < 5 ? 0 : x / scale
         this.y = Math.hypot(x, y) < 5 ? 0 : y / scale
         f.el.firstElementChild!.setAttribute('style', `transform:translate(${this.x * 80}%,${this.y * 80}%)`)
-      } else if (!f.action || ['slash', 'stab', 'overhead', 'block'].includes(f.action)) {
+      } else if (!f.action || f.action === 'block' || STRIKES.includes(f.action)) {
         this.yaw += (e.clientX - f.x) * .007
         this.pitch += (e.clientY - f.y) * .005
         f.x = e.clientX
@@ -128,7 +142,7 @@ export class Devices {
       this.fingers.set(e.pointerId, { action, el, x: e.clientX, y: e.clientY })
       if (action) {
         el.classList.add('pressed')
-        this.controls.onAction(action)
+        this.tap(action, e.timeStamp)
       }
       move(e)
     }
